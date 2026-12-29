@@ -67,6 +67,13 @@ export function dateProblem(date, today, rules = RULES) {
   return `Можно внести день не старше ${rules.backDays} суток`;
 }
 
+// Дни, за которые ещё можно внести тренировку, от старых к новым.
+export function openDays(today, rules = RULES) {
+  const out = [];
+  for (let d = today; !dateProblem(d, today, rules); d = addDays(d, -1)) out.unshift(d);
+  return out;
+}
+
 const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 // Чужому файлу не доверяем: берём только известные поля.

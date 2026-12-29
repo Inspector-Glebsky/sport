@@ -1,5 +1,5 @@
 // Поднимать при каждой правке приложения.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'db.js', 'duels.js', 'sync.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

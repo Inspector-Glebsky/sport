@@ -116,7 +116,7 @@ function calendar(entries, year, today, open, tally) {
     if (m > 0 && `${year}-${String(m + 1).padStart(2, '0')}` > today.slice(0, 7)) return null;
     const first = `${year}-${String(m + 1).padStart(2, '0')}-01`;
     const len = new Date(Date.UTC(year, m + 1, 0)).getUTCDate();
-    return h('div', {}, h('div', { className: 'month' }, h('h2', {}, name), tally(first.slice(0, 7))), h('div', { className: 'days' },
+    return h('div', { id: `m${m}` }, h('div', { className: 'month' }, h('h2', {}, name), tally(first.slice(0, 7))), h('div', { className: 'days' },
       Array.from({ length: L.weekday(first) }, () => h('span', { style: 'background:none' })),
       Array.from({ length: len }, (_, i) => {
         const d = L.addDays(first, i);
@@ -126,10 +126,28 @@ function calendar(entries, year, today, open, tally) {
   }).filter(Boolean).reverse());
 }
 
-async function yearView(arg) {
+// Весь год на одном экране. Нажатие на месяц открывает его крупно.
+function overview(entries, year, today, open) {
+  const active = new Set(L.activeDates(entries, today));
+  const counted = new Set(L.countedDates(entries, year, today));
+  return h('div', { className: 'all' }, MONTHS.map((name, m) => {
+    const first = `${year}-${String(m + 1).padStart(2, '0')}-01`;
+    const len = new Date(Date.UTC(year, m + 1, 0)).getUTCDate();
+    return h('button', { onclick: () => open(m) }, name, h('span', { className: 'grid' },
+      Array.from({ length: L.weekday(first) }, () => h('i', { className: 'none' })),
+      Array.from({ length: len }, (_, i) => {
+        const d = L.addDays(first, i);
+        return h('i', { className: `${counted.has(d) ? 'on' : active.has(d) ? 'extra' : ''} ${d === today ? 'now' : ''}` });
+      })));
+  }));
+}
+
+let jump = null; // месяц, к которому прокрутить после обзора
+async function yearView(arg, view) {
   const today = L.localToday();
   const friend = await db.meta('friend');
   const who = arg === 'friend' && friend ? 'friend' : 'me';
+  const all = view === 'all';
   const entries = who === 'me' ? await db.entries() : friend.entries;
   const year = Math.max(Number(today.slice(0, 4)), 2027);
   const mine = L.countedDates(await db.entries(), year, today);
@@ -141,10 +159,12 @@ async function yearView(arg) {
   return [
     h('div', { className: 'month' }, h('h1', {}, `${year} год`), tally(`${year}-`)),
     friend && h('div', { className: 'two' },
-      h('button', { 'aria-pressed': String(who === 'me'), onclick: () => { location.hash = '#year'; } }, 'Я'),
-      h('button', { 'aria-pressed': String(who === 'friend'), onclick: () => { location.hash = '#year/friend'; } }, friend.name || 'Друг')),
-    h('section', { className: `card ${who === 'friend' ? 'him' : ''}` }, calendar(entries, year, today, open, tally)),
-    early.length > 0 && h('section', { className: 'card' }, h('h2', {}, 'До начала счёта'),
+      h('button', { 'aria-pressed': String(who === 'me'), onclick: () => { location.hash = all ? '#year/me/all' : '#year'; } }, 'Я'),
+      h('button', { 'aria-pressed': String(who === 'friend'), onclick: () => { location.hash = all ? '#year/friend/all' : '#year/friend'; } }, friend.name || 'Друг')),
+    h('button', { onclick: () => { location.hash = all ? `#year/${who}` : `#year/${who}/all`; } }, all ? 'По месяцам' : 'Весь год'),
+    h('section', { className: `card ${who === 'friend' ? 'him' : ''}` }, all
+      ? overview(entries, year, today, (m) => { jump = m; location.hash = `#year/${who}`; }) : calendar(entries, year, today, open, tally)),
+    !all && early.length > 0 && h('section', { className: 'card' }, h('h2', {}, 'До начала счёта'),
       early.map((d) => h('button', { onclick: () => open(d) }, nice(d)))),
   ];
 }
@@ -166,11 +186,33 @@ async function day(date) {
   let img = await db.photo(date);
   let fresh = null;
 
-  const dateInput = h('input', { type: 'date', value: date, max: today, disabled: !!old });
   const note = h('textarea', { rows: 2, maxLength: 500, placeholder: 'Заметка', 'aria-label': 'Заметка', value: old?.note ?? '' });
+  // Поле само растёт под текст.
+  const grow = () => { note.style.height = 'auto'; note.style.height = `${note.scrollHeight + 2}px`; };
+  note.addEventListener('input', grow);
+  requestAnimationFrame(grow);
+
+  // Выбор дня: только недели, в которых ещё можно что-то внести. День с записью открывает её.
+  const free = L.openDays(today);
+  if (!old && !free.includes(date)) date = today;
+  const taken = new Set(all.map((e) => e.date));
+  const title = h('h1', {}, old ? nice(date) : '');
+  const picker = h('div', { className: 'week pick', role: 'group', 'aria-label': 'Дата' });
+  const paintDays = () => {
+    title.textContent = nice(date);
+    const end = L.addDays(L.weekStart(today), 6);
+    const days = [];
+    for (let d = L.weekStart(free[0]); d <= end; d = L.addDays(d, 1)) days.push(d);
+    picker.replaceChildren(...WD.map((w) => h('span', {}, w)), ...days.map((d) => {
+      return h('button', { className: `${d === date ? 'on' : ''} ${taken.has(d) ? 'has' : ''} ${free.includes(d) ? '' : 'off'} ${d === today ? 'now' : ''}`, disabled: !free.includes(d),
+        'aria-label': nice(d), 'aria-pressed': String(d === date), onclick: () => { if (taken.has(d)) { location.hash = `#day/${d}`; return; } date = d; paintDays(); } },
+        h('i', {}, taken.has(d) ? '✓' : String(Number(d.slice(8)))));
+    }));
+  };
+  if (!old) paintDays();
 
   const save = guard(async () => {
-    const d = dateInput.value;
+    const d = date;
     if (!old) {
       const p = L.dateProblem(d, L.localToday()); if (p) throw new Error(p);
       if (all.some((e) => e.date === d)) throw new Error('За этот день запись уже есть, открой её в календаре');
@@ -192,9 +234,9 @@ async function day(date) {
   paint();
 
   return [
-    h('h1', {}, old ? nice(date) : 'Новая тренировка'),
+    title,
     h('section', { className: 'card' }, shot, filePicker(img ? 'Заменить из галереи' : 'Выбрать из галереи', { accept: 'image/*' }, pick),
-      !old && h('label', { className: 'f' }, 'Дата', dateInput), note),
+      !old && picker, note),
     h('button', { className: 'main', onclick: save }, 'Сохранить'),
     old && h('button', { className: 'bad', onclick: guard(async () => {
       if (!(await ask('Удалить эту тренировку вместе с фото?', 'Удалить'))) return;
@@ -374,10 +416,6 @@ async function more() {
         if (!(await ask(`Добавить в мои записи данные из файла${d.name ? ` («${d.name}»)` : ''}?`, 'Добавить'))) return;
         toast(`Восстановлено записей: ${await db.restore(d)}`); await db.mergeDuels(d.duels); autoSync(true);
       }),
-      !synced && filePicker('Загрузить файл друга', json, async (f) => {
-        const d = L.parseBackup(await f.text());
-        await db.setFriend(d); toast(`Счёт друга обновлён, записей: ${d.entries.filter((e) => !e.deleted).length}`);
-      }),
       synced && h('button', { className: 'bad', onclick: guard(async () => {
         if (!(await ask('Отключить синхронизацию? Записи в телефоне останутся.', 'Отключить'))) return;
         await db.setMeta('sync', null); await db.setMeta('syncState', null); await render();
@@ -388,17 +426,18 @@ async function more() {
 const routes = { home, duels: duelsView, year: yearView, more, day, friend: friendDay };
 let run = 0;
 async function render(quiet) {
-  const [name, arg] = location.hash.slice(1).split('/');
+  const [name, ...args] = location.hash.slice(1).split('/');
   const key = routes[name] ? name : 'home';
   // Обновление само по себе не должно стирать то, что сейчас вводят.
   if (quiet === true && screen.contains(document.activeElement) && document.activeElement.value) return;
   const id = ++run;
   try {
-    const nodes = await routes[key](arg);
+    const nodes = await routes[key](...args);
     if (id !== run) return;
     screen.replaceChildren(...nodes.filter(Boolean));
   } catch (e) { console.error(e); screen.replaceChildren(h('p', {}, 'Не удалось открыть данные. Перезапусти приложение.')); }
   if (quiet !== true) scrollTo(0, 0);
+  if (jump !== null) { document.getElementById(`m${jump}`)?.scrollIntoView(); jump = null; }
   const tab = { day: 'home', friend: 'year' }[key] ?? key;
   document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === `#${tab}`));
   const wait = (await battles()).some((b) => ['incoming', 'active'].includes(b.state));

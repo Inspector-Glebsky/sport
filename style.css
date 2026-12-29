@@ -18,6 +18,8 @@ h1 { font-size: 24px; line-height: 1.2; } h2 { font-size: 17px; }
 .score span { overflow-wrap: anywhere; }
 .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; text-align: center; font-size: 13px; color: var(--dim); }
 .week i { display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--line); font-style: normal; font-size: 15px; margin-top: 4px; }
+.week button { font: inherit; min-height: 0; padding: 0; border: 0; border-radius: 0; color: inherit; } .week .off { opacity: .35; }
+.pick { row-gap: 4px; } .pick .has i { border-color: var(--me); color: var(--me); } .pick .on i { color: var(--on); }
 .week .on i { background: var(--me); border-color: var(--me); color: var(--on); font-weight: 700; }
 .week .now { color: var(--ink); font-weight: 700; } .week .now i { border-color: var(--ink); } .week .now.on i { border-color: var(--me); }
 button, .file { font: inherit; font-weight: 600; min-height: 48px; padding: 10px 16px; border-radius: 12px; border: 2px solid var(--line); background: none; color: inherit; cursor: pointer; text-align: center; display: block; width: 100%; }
@@ -28,6 +30,7 @@ button:disabled { opacity: .5; }
 .file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 label.f { display: grid; gap: 4px; font-size: 15px; color: var(--dim); }
 input, textarea { font: inherit; font-size: 17px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; width: 100%; min-width: 0; min-height: 46px; }
+textarea { resize: none; overflow: hidden; display: block; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .two button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .shot { position: relative; display: grid; place-items: center; align-content: center; gap: 4px; min-height: 240px; padding: 0; overflow: hidden; border: 2px dashed var(--dim); border-radius: 14px; font-size: 19px; }
@@ -39,6 +42,12 @@ input, textarea { font: inherit; font-size: 17px; color: var(--ink); background:
 .post em { font-style: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 img.photo { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 12px; background: var(--bg); }
 .months { display: grid; gap: 22px; }
+.months > div { scroll-margin-top: 16px; }
+.all { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 14px; }
+.all button { min-height: 0; padding: 0; border: 0; border-radius: 4px; display: grid; gap: 6px; align-content: start; text-align: left; font-size: 14px; }
+.all .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; } .all i { aspect-ratio: 1; border-radius: 3px; background: var(--bg); }
+.all .none { background: none; } .all .on { background: var(--me); } .all .extra { background: none; border: 1.5px solid var(--me); } .all .now { outline: 1.5px solid var(--ink); }
+.him .all .on { background: var(--him); } .him .all .extra { border-color: var(--him); }
 .month { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .tally { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--dim); overflow-wrap: anywhere; text-align: right; }
 .tally b { color: var(--me); } .tally b + b { color: var(--him); }

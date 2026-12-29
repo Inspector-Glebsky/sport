@@ -87,14 +87,6 @@ export const setFriendEntries = (data, dropPhotos) => tx(['meta', 'friendPhotos'
 });
 export const addFriendPhoto = (date, img) => tx(['friendPhotos'], 'readwrite', (t) => { t.objectStore('friendPhotos').put(img, date); });
 
-export const setFriend = (data) => tx(['meta', 'friendPhotos'], 'readwrite', (t) => {
-  t.objectStore('meta').put({ name: data.name, entries: data.entries, duels: data.duels, loadedAt: Date.now() }, 'friend');
-  t.objectStore('meta').delete('friendHave');
-  const s = t.objectStore('friendPhotos');
-  s.clear();
-  for (const [k, v] of Object.entries(data.photos)) s.put(v, k);
-});
-
 export const allPhotos = async () => {
   const [keys, vals] = await Promise.all([
     tx(['photos'], 'readonly', (t) => t.objectStore('photos').getAllKeys()),
