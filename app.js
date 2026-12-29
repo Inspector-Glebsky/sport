@@ -3,6 +3,7 @@ import * as db from './db.js';
 import * as D from './duels.js';
 import { sync, connect, check, makeCode, readCode, Offline } from './sync.js';
 
+const VERSION = 'v8'; // та же, что в sw.js: publish.sh это проверяет
 const screen = document.getElementById('screen');
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -407,6 +408,10 @@ async function more() {
   return [
     h('h1', {}, 'Данные'),
     h('section', { className: 'card' }, h('label', { className: 'f' }, 'Моё имя', name)),
+    h('section', { className: 'card' }, h('div', { className: 'themes', role: 'group', 'aria-label': 'Тема' }, Object.entries(THEMES).map(([k, t]) =>
+      h('button', { 'aria-pressed': String(document.documentElement.dataset.theme === k), onclick: (e) => {
+        setTheme(k); [...e.currentTarget.parentNode.children].forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
+      } }, h('i', { 'data-theme': k }), t)))),
     await syncCard(),
     h('section', { className: 'card' }, h('details', {}, h('summary', {}, synced ? 'Копия и отключение' : 'Копия'), h('div', { className: 'in' },
       h('button', { onclick: guard(() => exportFile(true)) }, 'Сохранить всё с фото'),
@@ -420,6 +425,7 @@ async function more() {
         if (!(await ask('Отключить синхронизацию? Записи в телефоне останутся.', 'Отключить'))) return;
         await db.setMeta('sync', null); await db.setMeta('syncState', null); await render();
       }) }, 'Отключить синхронизацию')))),
+    h('p', { className: 'dim', style: 'text-align:center' }, `Версия ${VERSION.slice(1)}`),
   ];
 }
 

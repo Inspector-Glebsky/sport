@@ -1,7 +1,14 @@
-:root { color-scheme: light dark;
-  --bg:#f4f2ec; --card:#fff; --ink:#1d1f21; --dim:#686b6e; --line:#dcd8ce; --me:#c8451b; --on:#fff; --him:#2f6f8f; }
-@media (prefers-color-scheme: dark) { :root {
-  --bg:#16181a; --card:#212427; --ink:#efede7; --dim:#a0a3a6; --line:#363a3e; --me:#f0754a; --on:#1a0d07; --him:#76b5d3; } }
+:root { color-scheme: light dark; }
+:root, [data-theme=clay] { --bg:#f4f2ec; --card:#ffffff; --ink:#1d1f21; --dim:#686b6e; --line:#dcd8ce; --me:#bd4017; --on:#ffffff; --him:#2f6f8f; }
+[data-theme=forest] { --bg:#eff2ec; --card:#ffffff; --ink:#1b211c; --dim:#5c675e; --line:#d5dcd2; --me:#2c7441; --on:#ffffff; --him:#94560f; }
+[data-theme=sea] { --bg:#eef2f6; --card:#ffffff; --ink:#17202b; --dim:#5b6776; --line:#d3dbe4; --me:#1f5fbd; --on:#ffffff; --him:#b03a48; }
+[data-theme=graphite] { --bg:#f3f3f3; --card:#ffffff; --ink:#1a1a1a; --dim:#666666; --line:#d9d9d9; --me:#1a1a1a; --on:#ffffff; --him:#696969; }
+@media (prefers-color-scheme: dark) {
+  :root, [data-theme=clay] { --bg:#16181a; --card:#212427; --ink:#efede7; --dim:#a0a3a6; --line:#363a3e; --me:#f0754a; --on:#1a0d07; --him:#76b5d3; }
+  [data-theme=forest] { --bg:#121814; --card:#1c251f; --ink:#e8efe8; --dim:#9aa89d; --line:#314036; --me:#6cc486; --on:#08170d; --him:#e0a95c; }
+  [data-theme=sea] { --bg:#10161e; --card:#1a2430; --ink:#e6edf5; --dim:#97a5b5; --line:#2e3c4c; --me:#76aef5; --on:#061324; --him:#f0929b; }
+  [data-theme=graphite] { --bg:#000000; --card:#141414; --ink:#f2f2f2; --dim:#a0a0a0; --line:#303030; --me:#f2f2f2; --on:#000000; --him:#9a9a9a; }
+}
 * { box-sizing: border-box; margin: 0; }
 /* Чтобы вело себя как приложение: без обновления при потягивании, выделения текста и подсветки нажатий. */
 html, body { overscroll-behavior: none; touch-action: pan-x pan-y; }
@@ -69,4 +76,8 @@ dialog p { margin-bottom: 18px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; } .chips button { width: auto; min-width: 52px; min-height: 40px; padding: 4px 12px; }
 .bars { display: flex; align-items: flex-end; gap: 6px; height: 88px; } .bars i { flex: 0 1 34px; min-height: 3px; border-radius: 6px 6px 0 0; background: var(--line); } .bars .won { background: var(--me); }
 nav a.dot::after { content: ''; display: inline-block; width: 9px; height: 9px; margin-left: 5px; border-radius: 50%; background: var(--me); vertical-align: 6px; }
+.themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.themes button { min-height: 0; padding: 8px 0; border-color: transparent; display: grid; justify-items: center; gap: 6px; font-size: 14px; font-weight: 400; }
+.themes i { width: 44px; height: 44px; border-radius: 50%; border: 5px solid var(--card); outline: 1px solid var(--line); background: linear-gradient(90deg, var(--me) 50%, var(--him) 50%); }
+.themes [aria-pressed=true] { border-color: var(--ink); font-weight: 600; }
 .in { display: grid; gap: 12px; padding-top: 6px; }
