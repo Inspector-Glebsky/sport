@@ -75,6 +75,7 @@ dialog p { margin-bottom: 18px; }
 .score.small b { font-size: 52px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; } .chips button { width: auto; min-width: 52px; min-height: 40px; padding: 4px 12px; }
 .bars { display: flex; align-items: flex-end; gap: 6px; height: 88px; } .bars i { flex: 0 1 34px; min-height: 3px; border-radius: 6px 6px 0 0; background: var(--line); } .bars .won { background: var(--me); }
+nav small { position: absolute; right: 8px; bottom: calc(2px + env(safe-area-inset-bottom)); font-size: 11px; line-height: 14px; color: var(--dim); pointer-events: none; }
 nav a.dot::after { content: ''; display: inline-block; width: 9px; height: 9px; margin-left: 5px; border-radius: 50%; background: var(--me); vertical-align: 6px; }
 .themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .themes button { min-height: 0; padding: 8px 0; border-color: transparent; display: grid; justify-items: center; gap: 6px; font-size: 14px; font-weight: 400; }

@@ -3,7 +3,7 @@ import * as db from './db.js';
 import * as D from './duels.js';
 import { sync, connect, check, makeCode, readCode, Offline } from './sync.js';
 
-const VERSION = 'v8'; // та же, что в sw.js: publish.sh это проверяет
+const VERSION = 'v9'; // та же, что в sw.js: publish.sh это проверяет
 const screen = document.getElementById('screen');
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -425,7 +425,6 @@ async function more() {
         if (!(await ask('Отключить синхронизацию? Записи в телефоне останутся.', 'Отключить'))) return;
         await db.setMeta('sync', null); await db.setMeta('syncState', null); await render();
       }) }, 'Отключить синхронизацию')))),
-    h('p', { className: 'dim', style: 'text-align:center' }, `Версия ${VERSION.slice(1)}`),
   ];
 }
 
@@ -459,6 +458,7 @@ setInterval(() => { if (!document.hidden && location.hash === '#duels') { render
 // Телефон мог проспать полночь: обновляем главный экран при возвращении.
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (['', '#home', '#duels'].includes(location.hash)) render(true); autoSync(); });
 addEventListener('online', () => autoSync(true));
+document.querySelector('nav').append(h('small', {}, VERSION));
 render().then(() => autoSync());
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js').catch(console.error);
