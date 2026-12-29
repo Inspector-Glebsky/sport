@@ -1,5 +1,6 @@
 import * as L from './logic.js';
 import * as db from './db.js';
+import * as D from './duels.js';
 import { sync, connect, check, makeCode, readCode, Offline } from './sync.js';
 
 const screen = document.getElementById('screen');
@@ -71,11 +72,10 @@ async function feed(mine, friend, myName) {
     const his = who === 'friend';
     return h('button', { className: `post ${his ? 'his' : ''}`, onclick: () => { location.hash = his ? `#friend/${e.date}` : `#day/${e.date}`; } },
       img ? h('img', { src: img, alt: '' }) : h('i', {}),
-      h('span', {}, h('b', {}, his ? friend.name || 'Друг' : myName), h('span', { className: 'dim' }, `${shortDay(e.date)}, ${e.place === 'gym' ? 'зал' : 'дом'}`),
-        (e.note || e.exercises.length > 0) && h('em', {}, e.note || e.exercises.map((x) => x.name).join(', '))));
+      h('span', {}, h('b', {}, his ? friend.name || 'Друг' : myName), h('span', { className: 'dim' }, shortDay(e.date)),
+        e.note && h('em', {}, e.note)));
   }));
-  return h('section', { className: 'card' }, h('h2', {}, 'Последние тренировки'),
-    posts.length ? posts : h('p', { className: 'dim' }, 'Здесь появятся тренировки с фото, твои и друга.'));
+  return posts.length > 0 && h('section', { className: 'card' }, posts);
 }
 
 async function home() {
@@ -92,18 +92,16 @@ async function home() {
   return [
     h('section', { className: 'card' },
       h('div', { className: 'score' }, col(myName, me), col(friend?.name || 'Друг', him)),
-      h('p', { className: 'dim', style: 'text-align:center' },
-        today < L.RULES.start ? 'Счёт начнётся 1 января. Сейчас можно потренироваться отмечать дни.'
-          : `Дней за ${today.slice(0, 4)} год. За этот месяц: ${me.month}${him ? ` и ${him.month}` : ''}`),
-      h('p', { className: 'dim', style: 'text-align:center' }, await syncLine())),
+      today < L.RULES.start && h('p', { className: 'dim', style: 'text-align:center' }, 'Старт 1 января'),
+      await syncProblem()),
     h('section', { className: 'card' },
       h('h1', {}, done ? 'Неделя закрыта ✓' : `На этой неделе ${me.week} из ${L.RULES.weekMax}`),
       h('div', { className: 'week' }, WD.map((w, i) => {
         const d = L.addDays(mon, i);
         return h('div', { className: `${dates.has(d) ? 'on' : ''} ${d === today ? 'now' : ''}` }, w,
           h('i', {}, dates.has(d) ? '✓' : String(Number(d.slice(8)))));
-      })),
-      done && h('p', { className: 'dim' }, 'Дальше отдых: в счёт идут три дня. Лишнюю тренировку можно записать для себя.')),
+      }))),
+    ...(await battles()).filter((b) => b.state === 'incoming').map((b) => h('button', { onclick: () => { location.hash = '#duels'; } }, `Вызов: ${D.KINDS[b.kind].toLowerCase()}`)),
     h('button', { className: dates.has(today) ? '' : 'main', onclick: () => { location.hash = `#day/${today}`; } },
       dates.has(today) ? 'Изменить сегодняшнюю тренировку' : 'Отметить тренировку'),
     await feed(mine, friend, myName),
@@ -145,22 +143,19 @@ async function yearView(arg) {
     friend && h('div', { className: 'two' },
       h('button', { 'aria-pressed': String(who === 'me'), onclick: () => { location.hash = '#year'; } }, 'Я'),
       h('button', { 'aria-pressed': String(who === 'friend'), onclick: () => { location.hash = '#year/friend'; } }, friend.name || 'Друг')),
-    h('p', { className: 'dim' }, 'Закрашенные дни дают очко. Обведённые — четвёртая тренировка за неделю и дальше: записаны для себя, очков не дают.'),
     h('section', { className: `card ${who === 'friend' ? 'him' : ''}` }, calendar(entries, year, today, open, tally)),
     early.length > 0 && h('section', { className: 'card' }, h('h2', {}, 'До начала счёта'),
       early.map((d) => h('button', { onclick: () => open(d) }, nice(d)))),
   ];
 }
 
-const exLine = (x) => [x.name, x.kg ? `${x.kg} кг` : '', x.sets && x.reps ? `${x.sets} × ${x.reps}` : (x.reps ? `${x.reps} раз` : '')].filter(Boolean).join(', ');
-
 async function friendDay(date) {
   const e = (await db.meta('friend'))?.entries.find((x) => x.date === date && !x.deleted);
   if (!e) return [h('h1', {}, 'Записи нет')];
   const img = await db.photo(date, 'friend');
   return [h('h1', {}, nice(date)), h('section', { className: 'card' },
-    img ? h('img', { className: 'photo', src: img, alt: 'Фото друга' }) : h('p', { className: 'dim' }, 'В файле друга нет фото'),
-    h('p', {}, e.place === 'gym' ? 'Зал' : 'Дом'), e.note && h('p', {}, e.note), e.exercises.map((x) => h('p', {}, exLine(x))))];
+    img ? h('img', { className: 'photo', src: img, alt: 'Фото друга' }) : h('p', { className: 'dim' }, 'Фото нет'),
+    e.note && h('p', {}, e.note))];
 }
 
 async function day(date) {
@@ -168,39 +163,11 @@ async function day(date) {
   if (!L.isDate(date)) date = today;
   const all = (await db.entries()).filter((e) => !e.deleted);
   const old = all.find((e) => e.date === date);
-  const last = all.filter((e) => e.date < date && e.exercises.length).pop();
   let img = await db.photo(date);
   let fresh = null;
-  let place = old?.place ?? all.at(-1)?.place ?? 'home';
-  const names = [...new Set(['Отжимания', 'Подтягивания', 'Приседания', 'Жим гантелей', 'Тяга гантели', ...all.flatMap((e) => e.exercises.map((x) => x.name))])];
 
   const dateInput = h('input', { type: 'date', value: date, max: today, disabled: !!old });
-  const note = h('textarea', { rows: 2, maxLength: 500, value: old?.note ?? '' });
-  const places = h('div', { className: 'two' });
-  const paintPlaces = () => places.replaceChildren(...[['home', 'Дом'], ['gym', 'Зал']].map(([k, t]) =>
-    h('button', { 'aria-pressed': String(place === k), onclick: () => { place = k; paintPlaces(); } }, t)));
-  paintPlaces();
-
-  const rows = h('div', { style: 'display:grid;gap:12px' });
-  const n = (label, key, x, mode) => h('label', { className: 'f' }, label, h('input', { inputMode: mode, 'data-k': key, value: x[key] || '' }));
-  const addRow = (x = {}) => {
-    const row = h('div', { className: 'ex' },
-      h('label', { className: 'f name' }, 'Упражнение', h('input', { 'data-k': 'name', list: 'names', maxLength: 80, value: x.name ?? '' })),
-      n('Кг', 'kg', x, 'decimal'), n('Повторы', 'reps', x, 'numeric'), n('Подходы', 'sets', x, 'numeric'),
-      h('button', { 'aria-label': 'Убрать упражнение', onclick: () => row.remove() }, '✗'));
-    rows.append(row);
-  };
-  (old?.exercises ?? []).forEach(addRow);
-  const readRows = () => [...rows.children].map((r) => {
-    const v = (k) => r.querySelector(`[data-k=${k}]`).value.trim();
-    const x = { name: v('name') };
-    for (const k of ['kg', 'reps', 'sets']) {
-      x[k] = Number(v(k).replace(',', '.'));
-      if (!Number.isFinite(x[k]) || x[k] < 0) throw new Error('В упражнениях должны быть числа');
-    }
-    if (!x.name && (x.kg || x.reps || x.sets)) throw new Error('Напиши название упражнения');
-    return x;
-  }).filter((x) => x.name);
+  const note = h('textarea', { rows: 2, maxLength: 500, placeholder: 'Заметка', 'aria-label': 'Заметка', value: old?.note ?? '' });
 
   const save = guard(async () => {
     const d = dateInput.value;
@@ -208,8 +175,8 @@ async function day(date) {
       const p = L.dateProblem(d, L.localToday()); if (p) throw new Error(p);
       if (all.some((e) => e.date === d)) throw new Error('За этот день запись уже есть, открой её в календаре');
     }
-    if (L.RULES.photoRequired && !img) throw new Error('Добавь фото, без него день не засчитается');
-    await db.save({ date: d, place, note: note.value.trim(), exercises: readRows(), photoId: fresh ? Date.now() : (old?.photoId ?? 0), updatedAt: Date.now(), deleted: false }, fresh);
+    if (L.RULES.photoRequired && !img) throw new Error('Нужно фото');
+    await db.save({ date: d, note: note.value.trim(), photoId: fresh ? Date.now() : (old?.photoId ?? 0), updatedAt: Date.now(), deleted: false }, fresh);
     autoSync(true);
     toast('Записано ✓'); location.hash = '#home';
   });
@@ -219,20 +186,15 @@ async function day(date) {
   const shotInput = shot.querySelector('input');
   const paint = () => {
     shot.className = `file shot ${img ? 'has' : ''}`;
-    shot.replaceChildren(...(img ? [h('img', { className: 'photo', src: img, alt: 'Фото тренировки' }), h('small', {}, 'Нажми, чтобы переснять')]
-      : [h('span', {}, 'Сфотографировать'), h('small', {}, 'Без фото день не засчитается')]), shotInput);
+    shot.replaceChildren(...(img ? [h('img', { className: 'photo', src: img, alt: 'Фото тренировки' }), h('small', {}, 'Переснять')]
+      : ['Сфотографировать']), shotInput);
   };
   paint();
 
   return [
     h('h1', {}, old ? nice(date) : 'Новая тренировка'),
     h('section', { className: 'card' }, shot, filePicker(img ? 'Заменить из галереи' : 'Выбрать из галереи', { accept: 'image/*' }, pick),
-      !old && h('label', { className: 'f' }, 'Дата', dateInput), places),
-    h('section', { className: 'card' }, h('details', { open: !!(old?.note || old?.exercises.length) }, h('summary', {}, 'Заметка и упражнения'), h('div', { className: 'in' },
-      h('p', { className: 'dim' }, 'По желанию, на счёт не влияют.'), h('label', { className: 'f' }, 'Заметка', note),
-      h('datalist', { id: 'names' }, names.map((x) => h('option', { value: x }))), rows,
-      h('button', { onclick: () => addRow() }, 'Добавить упражнение'),
-      last && h('button', { onclick: () => last.exercises.forEach(addRow) }, 'Как в прошлый раз')))),
+      !old && h('label', { className: 'f' }, 'Дата', dateInput), note),
     h('button', { className: 'main', onclick: save }, 'Сохранить'),
     old && h('button', { className: 'bad', onclick: guard(async () => {
       if (!(await ask('Удалить эту тренировку вместе с фото?', 'Удалить'))) return;
@@ -241,9 +203,85 @@ async function day(date) {
   ];
 }
 
+// ---- Битвы ----
+async function battles() {
+  const cfg = await db.meta('sync');
+  return cfg ? D.battles(await db.duels(), (await db.meta('friend'))?.duels ?? [], cfg.role, Date.now()) : [];
+}
+// Сутки вышли: отмечаем, что моих подходов больше не будет. После этого итог окончательный.
+async function settle() {
+  const over = (await battles()).filter((b) => b.state === 'waiting' && !b.closed);
+  for (const b of over) await db.putDuel(b.id, () => ({ kind: b.kind, closed: true }));
+  return over.length > 0;
+}
+const left = (ms) => { const m = Math.max(1, Math.ceil(ms / 60000)); return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
+const call = (kind) => shareText(`Вызываю на ${D.KINDS[kind].toLowerCase()}! Сутки, у кого больше. Принимай в приложении «Три в неделю»`, 'Вызов скопирован');
+
+async function duelsView() {
+  const cfg = await db.meta('sync');
+  const friend = await db.meta('friend');
+  if (!cfg || !friend) return [h('h1', {}, 'Битвы'), h('button', { onclick: () => { location.hash = '#more'; } }, 'Подключить друга')];
+  const list = await battles();
+  const my = (await db.meta('name')) || 'Я';
+  const his = friend.name || 'Друг';
+  const change = (b, fn) => guard(async () => { await db.putDuel(b.id, (d) => ({ kind: b.kind, ...fn(d) })); await render(true); autoSync(true); });
+  const head = (b, note) => h('div', { className: 'month' }, h('h2', {}, D.KINDS[b.kind]), h('span', { className: 'tally' }, note));
+  const score = (b) => h('div', { className: 'score small' }, h('div', {}, h('b', {}, String(b.my)), h('span', {}, my)), h('div', {}, h('b', {}, String(b.his)), h('span', {}, his)));
+
+  const live = list.filter((b) => ['incoming', 'outgoing', 'active', 'waiting'].includes(b.state));
+  const cards = live.map((b) => {
+    if (b.state === 'incoming') {
+      return h('section', { className: 'card' }, head(b, `вызов: ${his}`), h('div', { className: 'two' },
+        h('button', { onclick: change(b, () => ({ declined: true })) }, 'Отказаться'),
+        h('button', { className: 'main', onclick: change(b, () => ({ acceptedAt: Date.now() })) }, 'Принять')));
+    }
+    if (b.state === 'outgoing') {
+      return h('section', { className: 'card' }, head(b, 'ждём ответа'), h('div', { className: 'two' },
+        h('button', { className: 'bad', onclick: change(b, () => ({ cancelled: true })) }, 'Отменить'),
+        h('button', { onclick: guard(() => call(b.kind)) }, 'Напомнить')));
+    }
+    if (b.state === 'waiting') return h('section', { className: 'card' }, head(b, 'ждём итог'), score(b));
+    const input = h('input', { type: 'text', inputMode: 'numeric', maxLength: 4, 'aria-label': `${D.KINDS[b.kind]}: подход`, placeholder: '0' });
+    const add = guard(async () => {
+      const n = Number(input.value.trim());
+      if (!Number.isInteger(n) || n < 1 || n > 1000) throw new Error('Нужно число от 1 до 1000');
+      if (Date.now() >= b.endAt) { await render(); throw new Error('Битва окончена'); }
+      input.value = '';
+      await change(b, (d) => ({ sets: [...(d?.sets ?? []), { at: Math.max(Date.now(), b.startAt), n }] }))();
+    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+    return h('section', { className: 'card' }, head(b, `ещё ${left(b.endAt - Date.now())}`), score(b),
+      h('div', { className: 'two add' }, input, h('button', { className: 'main', onclick: add }, 'Добавить')),
+      b.sets.length > 0 && h('div', { className: 'chips' }, b.sets.map((s) => h('button', { onclick: guard(async () => {
+        if (!(await ask(`Убрать подход ${s.n}?`, 'Убрать'))) return;
+        await change(b, (d) => { const i = d.sets.findIndex((x) => x.at === s.at && x.n === s.n); return { sets: d.sets.filter((_, k) => k !== i) }; })();
+      }) }, `+${s.n}`))));
+  });
+
+  const free = Object.keys(D.KINDS).filter((k) => !live.some((b) => b.kind === k && b.state !== 'waiting'));
+  const past = list.filter((b) => b.state === 'done' || b.state === 'declined').slice(0, 5);
+  const cups = D.trophies(list);
+  return [
+    h('h1', {}, 'Битвы'), ...cards,
+    free.length > 0 && h('section', { className: 'card' }, h('h2', {}, 'Позвать'), free.map((kind) => h('button', { onclick: guard(async () => {
+      await db.putDuel(`${Date.now()}-${cfg.role}`, () => ({ kind }));
+      autoSync(true); await render(true); await call(kind);
+    }) }, D.KINDS[kind]))),
+    cups.length > 0 && h('section', { className: 'card' }, h('h2', {}, 'Трофеи'), cups.map((t) => {
+      const days = t.days.slice(-8);
+      return h('div', {}, h('div', { className: 'month' }, h('span', {}, D.KINDS[t.kind]), h('span', { className: 'tally' }, h('b', {}, `★ ${t.cups}`), ` · рекорд ${t.best}`)),
+        h('div', { className: 'bars', role: 'img', 'aria-label': `Мои битвы: ${days.map((d) => d.n).join(', ')}` },
+          days.map((d) => h('i', { className: d.won ? 'won' : '', style: `height:${t.best ? Math.round((d.n / t.best) * 100) : 0}%` }))));
+    })),
+    past.length > 0 && h('section', { className: 'card' }, past.map((b) => h('div', { className: 'month' },
+      h('span', {}, `${D.KINDS[b.kind]}, ${new Date(b.startAt || b.invitedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`),
+      h('span', { className: 'tally' }, b.state === 'declined' ? 'отказ' : `${b.my} : ${b.his}${D.cup(b) ? ' ★' : ''}`)))),
+  ];
+}
+
 async function exportFile(withPhotos) {
   const data = { app: 'sport-tracker', version: 1, name: (await db.meta('name')) || '', exportedAt: new Date().toISOString(),
-    entries: await db.entries(), photos: withPhotos ? await db.allPhotos() : {} };
+    entries: await db.entries(), duels: await db.duels(), photos: withPhotos ? await db.allPhotos() : {} };
   const name = `sport-${L.localToday()}${withPhotos ? '' : '-без-фото'}.json`;
   const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
@@ -258,28 +296,35 @@ const when = (t) => new Date(t).toLocaleString('ru-RU', { day: 'numeric', month:
 async function syncLine() {
   if (!(await db.meta('sync'))) return 'Синхронизация не настроена';
   const s = await db.meta('syncState');
-  if (s?.error) return `${s.error}. Записи целы, отправлю позже`;
+  if (s?.error) return s.error;
   return s?.at ? `Обновлено ${when(s.at)}` : 'Ещё не синхронизировано';
 }
 
-// Сама, без кнопок: при открытии (не чаще раза в 10 минут) и после каждого изменения.
-async function autoSync(force = false) {
+// На главном экране синхронизация напоминает о себе, только если сломалась.
+async function syncProblem() {
+  return (await db.meta('sync')) && (await db.meta('syncState'))?.error ? h('p', { className: 'dim', style: 'text-align:center' }, await syncLine()) : null;
+}
+
+// Сама, без кнопок: при открытии (не чаще раза в минуту) и после каждого изменения.
+async function autoSync(force = false, pause = 60000) {
   try {
+    const over = await settle();
     const s = await db.meta('syncState');
-    if (!force && s?.at && !s.error && Date.now() - s.at < 600000) return;
+    if (!force && !over && s?.at && !s.error && Date.now() - s.at < pause) return;
     if (!(await sync())) return;
+    if (await settle()) await sync();
   } catch (e) { if (!(e instanceof Offline)) { console.error(e); toast(e.message); } }
   // Открытую форму не трогаем, чтобы не стереть введённое.
-  if (['', 'home', 'year'].includes(location.hash.slice(1).split('/')[0])) render(true);
+  if (['', 'home', 'year', 'duels'].includes(location.hash.slice(1).split('/')[0])) render(true);
 }
 
 const field = (label, props) => { const i = h('input', { autocomplete: 'off', autocapitalize: 'off', spellcheck: false, ...props }); return [h('label', { className: 'f' }, label, i), i]; };
 
-async function shareText(text) {
+async function shareText(text, done) {
   if (matchMedia('(pointer: coarse)').matches && navigator.share) {
     try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
-  await navigator.clipboard.writeText(text); toast('Код скопирован. Отправь его другу лично');
+  await navigator.clipboard.writeText(text); toast(done);
 }
 
 async function syncCard() {
@@ -294,16 +339,16 @@ async function syncCard() {
     return box(h('p', { className: 'dim' }, await syncLine()),
       h('button', { onclick: guard(async () => { toast('Синхронизирую…'); try { await sync(); toast('Готово ✓'); } finally { await render(); } }) }, 'Синхронизировать сейчас'),
       cfg.role === 'a' && h('details', {}, h('summary', {}, (await db.meta('friend')) ? 'Подключить друга заново' : 'Подключить друга'), h('div', { className: 'in' },
-        h('p', { className: 'dim' }, 'Получится одна строка. Друг вставит её у себя, и всё настроится. Отправляй только ему.'), ft,
+        ft,
         h('button', { onclick: guard(async () => {
           const c = { repo: cfg.repo, token: friendToken.value.trim(), role: 'b' };
           if (c.token === cfg.token) throw new Error('Это твой ключ. Другу нужен отдельный');
-          await check(c); await shareText(makeCode(c));
+          await check(c); await shareText(makeCode(c), 'Код скопирован. Отправь его другу лично');
         }) }, 'Создать код для друга'))));
   }
   // На iPhone у Safari и у приложения с иконки разная память.
   if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) {
-    return box(h('p', {}, 'Сначала поставь приложение: кнопка «Поделиться» в Safari, затем «На экран “Домой”». Код вставляй уже там, открыв приложение с новой иконки.'));
+    return box(h('p', {}, '«Поделиться» → «На экран “Домой”», затем открой с иконки'));
   }
   const [cl, code] = field('Код подключения', {});
   const [rl, repo] = field('Репозиторий: имя/репозиторий', {});
@@ -321,20 +366,17 @@ async function more() {
     h('h1', {}, 'Данные'),
     h('section', { className: 'card' }, h('label', { className: 'f' }, 'Моё имя', name)),
     await syncCard(),
-    !synced && h('section', { className: 'card' }, h('h2', {}, 'Друг'),
-      h('p', { className: 'dim' }, 'Пока нет синхронизации, обменивайтесь файлами: друг отправляет свой, ты загружаешь его здесь.'),
-      filePicker('Загрузить файл друга', json, async (f) => {
-        const d = L.parseBackup(await f.text());
-        await db.setFriend(d); toast(`Счёт друга обновлён, записей: ${d.entries.filter((e) => !e.deleted).length}`);
-      })),
     h('section', { className: 'card' }, h('details', {}, h('summary', {}, synced ? 'Копия и отключение' : 'Копия'), h('div', { className: 'in' },
-      h('p', { className: 'dim' }, 'С синхронизацией копия делается сама. Без неё записи лежат только в этом телефоне и пропадут вместе с приложением.'),
       h('button', { onclick: guard(() => exportFile(true)) }, 'Сохранить всё с фото'),
       h('button', { onclick: guard(() => exportFile(false)) }, 'Сохранить без фото'),
       filePicker('Восстановить из копии', json, async (f) => {
         const d = L.parseBackup(await f.text());
         if (!(await ask(`Добавить в мои записи данные из файла${d.name ? ` («${d.name}»)` : ''}?`, 'Добавить'))) return;
-        toast(`Восстановлено записей: ${await db.restore(d)}`); autoSync(true);
+        toast(`Восстановлено записей: ${await db.restore(d)}`); await db.mergeDuels(d.duels); autoSync(true);
+      }),
+      !synced && filePicker('Загрузить файл друга', json, async (f) => {
+        const d = L.parseBackup(await f.text());
+        await db.setFriend(d); toast(`Счёт друга обновлён, записей: ${d.entries.filter((e) => !e.deleted).length}`);
       }),
       synced && h('button', { className: 'bad', onclick: guard(async () => {
         if (!(await ask('Отключить синхронизацию? Записи в телефоне останутся.', 'Отключить'))) return;
@@ -343,11 +385,13 @@ async function more() {
   ];
 }
 
-const routes = { home, year: yearView, more, day, friend: friendDay };
+const routes = { home, duels: duelsView, year: yearView, more, day, friend: friendDay };
 let run = 0;
 async function render(quiet) {
   const [name, arg] = location.hash.slice(1).split('/');
   const key = routes[name] ? name : 'home';
+  // Обновление само по себе не должно стирать то, что сейчас вводят.
+  if (quiet === true && screen.contains(document.activeElement) && document.activeElement.value) return;
   const id = ++run;
   try {
     const nodes = await routes[key](arg);
@@ -357,14 +401,18 @@ async function render(quiet) {
   if (quiet !== true) scrollTo(0, 0);
   const tab = { day: 'home', friend: 'year' }[key] ?? key;
   document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === `#${tab}`));
+  const wait = (await battles()).some((b) => ['incoming', 'active'].includes(b.state));
+  document.querySelector('nav a[href="#duels"]').classList.toggle('dot', wait);
 }
 // Айфон может пропустить запрет зума в разметке.
 addEventListener('gesturestart', (e) => e.preventDefault());
 // Меню браузера при долгом нажатии оставляем только в полях ввода.
 addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea')) e.preventDefault(); });
-addEventListener('hashchange', render);
+addEventListener('hashchange', () => { render(); if (location.hash === '#duels') autoSync(false, 15000); });
+// Пока битва на экране, раз в минуту обновляем счёт и остаток времени.
+setInterval(() => { if (!document.hidden && location.hash === '#duels') { render(true); autoSync(true); } }, 60000);
 // Телефон мог проспать полночь: обновляем главный экран при возвращении.
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (['', '#home'].includes(location.hash)) render(); autoSync(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (['', '#home', '#duels'].includes(location.hash)) render(true); autoSync(); });
 addEventListener('online', () => autoSync(true));
 render().then(() => autoSync());
 navigator.storage?.persist?.();

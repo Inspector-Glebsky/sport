@@ -1,4 +1,5 @@
 // Правила счёта. Даты везде строками ГГГГ-ММ-ДД.
+import { cleanDuels } from './duels.js';
 
 export const RULES = {
   start: '2027-01-01',        // с этого дня дни идут в счёт
@@ -67,19 +68,13 @@ export function dateProblem(date, today, rules = RULES) {
 }
 
 const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
-const num = (v) => (Number.isFinite(v) && v >= 0 && v < 100000 ? v : 0);
 
 // Чужому файлу не доверяем: берём только известные поля.
 export function cleanEntry(e) {
   if (!e || typeof e !== 'object' || !isDate(e.date)) return null;
   return {
     date: e.date,
-    place: e.place === 'gym' ? 'gym' : 'home',
     note: text(e.note, 500),
-    exercises: (Array.isArray(e.exercises) ? e.exercises : []).slice(0, 50)
-      .filter((x) => x && typeof x === 'object')
-      .map((x) => ({ name: text(x.name, 80), kg: num(x.kg), reps: num(x.reps), sets: num(x.sets) }))
-      .filter((x) => x.name),
     photoId: Number.isSafeInteger(e.photoId) && e.photoId > 0 ? e.photoId : 0,
     updatedAt: Number.isFinite(e.updatedAt) ? e.updatedAt : 0,
     deleted: e.deleted === true,
@@ -96,5 +91,5 @@ export function parseBackup(raw) {
   const entries = d.entries.map(cleanEntry).filter(Boolean);
   const photos = {};
   for (const [k, v] of Object.entries(d.photos ?? {})) if (isDate(k) && isPhoto(v)) photos[k] = v;
-  return { name: text(d.name, 30), entries, photos };
+  return { name: text(d.name, 30), entries, photos, duels: cleanDuels(d.duels) };
 }

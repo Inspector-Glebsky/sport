@@ -1,3 +1,4 @@
+import { cleanDuel } from './duels.js';
 // Хранилище в телефоне. entries и photos — мои, friend — последний файл друга.
 const open = new Promise((ok, fail) => {
   const r = indexedDB.open('sport-tracker', 1);
@@ -36,7 +37,7 @@ export const save = (entry, img) => tx(['entries', 'photos'], 'readwrite', (t) =
 
 // Запись остаётся с пометкой: иначе будущая синхронизация вернёт удалённое.
 export const remove = (date) => tx(['entries', 'photos'], 'readwrite', (t) => {
-  t.objectStore('entries').put({ date, place: 'home', note: '', exercises: [], updatedAt: Date.now(), deleted: true });
+  t.objectStore('entries').put({ date, note: '', updatedAt: Date.now(), deleted: true });
   t.objectStore('photos').delete(date);
 });
 
@@ -81,13 +82,13 @@ export const addPhoto = (date, photoId, img) => tx(['entries', 'photos'], 'readw
 });
 
 export const setFriendEntries = (data, dropPhotos) => tx(['meta', 'friendPhotos'], 'readwrite', (t) => {
-  t.objectStore('meta').put({ name: data.name, entries: data.entries, loadedAt: Date.now() }, 'friend');
+  t.objectStore('meta').put({ name: data.name, entries: data.entries, duels: data.duels, loadedAt: Date.now() }, 'friend');
   for (const d of dropPhotos) t.objectStore('friendPhotos').delete(d);
 });
 export const addFriendPhoto = (date, img) => tx(['friendPhotos'], 'readwrite', (t) => { t.objectStore('friendPhotos').put(img, date); });
 
 export const setFriend = (data) => tx(['meta', 'friendPhotos'], 'readwrite', (t) => {
-  t.objectStore('meta').put({ name: data.name, entries: data.entries, loadedAt: Date.now() }, 'friend');
+  t.objectStore('meta').put({ name: data.name, entries: data.entries, duels: data.duels, loadedAt: Date.now() }, 'friend');
   t.objectStore('meta').delete('friendHave');
   const s = t.objectStore('friendPhotos');
   s.clear();
@@ -101,3 +102,12 @@ export const allPhotos = async () => {
   ]);
   return Object.fromEntries(keys.map((k, i) => [k, vals[i]]));
 };
+
+// ---- Битвы: мои половины одним списком ----
+const editDuels = (fn) => tx(['meta'], 'readwrite', (t) => {
+  const s = t.objectStore('meta');
+  s.get('duels').onsuccess = (ev) => { const map = new Map((ev.target.result ?? []).map((d) => [d.id, d])); fn(map); s.put([...map.values()], 'duels'); };
+});
+export const duels = async () => (await meta('duels')) ?? [];
+export const putDuel = (id, change) => editDuels((map) => { map.set(id, cleanDuel({ ...map.get(id), ...change(map.get(id)), id, updatedAt: Date.now() })); });
+export const mergeDuels = (list) => editDuels((map) => { for (const d of list) if (!(map.get(d.id)?.updatedAt >= d.updatedAt)) map.set(d.id, d); });
