@@ -2,9 +2,10 @@ import * as L from './logic.js';
 import * as db from './db.js';
 import * as D from './duels.js';
 import { board, bar, share, reps, DAYS } from './board.js';
+import { bell, cheer } from './bell.js';
 import { sync, connect, check, makeCode, readCode, Offline } from './sync.js';
 
-const VERSION = '1.14'; // та же, что в sw.js: publish.sh это проверяет
+const VERSION = '1.15'; // та же, что в sw.js: publish.sh это проверяет
 const screen = document.getElementById('screen');
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -80,8 +81,34 @@ async function feed(mine, friend, myName) {
   return posts.length > 0 && h('section', { className: 'card' }, posts);
 }
 
+// До старта вместо счёта — отсчёт: дни, часы, минуты и секунды на четырёх полях.
+const startAt = new Date(`${L.RULES.start}T00:00`).getTime();
+const word = (n, one, few, many) => ({ one, few })[new Intl.PluralRules('ru').select(n)] ?? many;
+function countdown() {
+  const s = Math.max(0, Math.ceil((startAt - Date.now()) / 1000)), two = (n) => String(n).padStart(2, '0');
+  const [d, hh, mm, ss] = [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60];
+  const pair = (id, a, b, names) => board(id, { a, b, names, soft: 1e9, idle: true });
+  return [pair('start-1', String(d), two(hh), [word(d, 'день', 'дня', 'дней'), word(hh, 'час', 'часа', 'часов')]),
+    pair('start-2', two(mm), two(ss), [word(mm, 'минута', 'минуты', 'минут'), word(ss, 'секунда', 'секунды', 'секунд')])];
+}
+let clock;
+function tickClock() {
+  clearTimeout(clock);
+  clock = setTimeout(() => {
+    if (!screen.querySelector('.count')) return;
+    if (Date.now() >= startAt) { render(); return; }
+    if (!document.hidden) countdown();
+    tickClock();
+  }, 1005 - (Date.now() % 1000));
+}
+
 async function home() {
   const today = L.localToday();
+  if (today < L.RULES.start) {
+    const problem = await syncProblem(), [days, time] = countdown();
+    tickClock();
+    return [h('div', { className: 'count' }, days, h('h1', {}, 'До старта', problem), time)];
+  }
   const mine = await db.entries();
   const friend = await db.meta('friend');
   const me = L.summary(mine, today);
@@ -91,7 +118,6 @@ async function home() {
   const myName = (await db.meta('name')) || 'Я';
   return [
     board('home', { a: me.year, b: him ? him.year : null, names: [myName, friend?.name || 'Друг'], soft: DAYS, flood: true }),
-    today < L.RULES.start && h('p', { className: 'dim' }, 'Старт 1 января'),
     await syncProblem(),
     h('h1', {}, done ? 'Неделя закрыта' : `На этой неделе ${me.week} из ${L.RULES.weekMax}`),
     h('div', { className: 'lamps' }, Array.from({ length: L.RULES.weekMax }, (_, i) => h('i', { className: i < me.week ? 'on' : '' }))),
@@ -223,6 +249,7 @@ async function day(date) {
   if (!L.isDate(date)) date = today;
   const all = (await db.entries()).filter((e) => !e.deleted);
   const old = all.find((e) => e.date === date);
+  if (!old && today < L.RULES.start) return home(); // отмечать ещё рано
   let img = await db.photo(date);
   let fresh = null;
 
@@ -323,19 +350,28 @@ function setInput(kind, add) {
     }) }, 'Камера')];
 }
 
+const sumsOf = async (list, friend) => D.totals(await db.reps(), friend?.reps ?? [], list);
+// Записали подход: если взята новая отметка трофея, празднуем.
+async function withCheer(kind, add) {
+  const my = async () => (await sumsOf(await battles())).find((r) => r.kind === kind).my;
+  const was = await my(); await add(); cheer(kind, was, await my());
+}
+const trophyCard = (sums, list) => h('section', { className: 'card' }, h('h2', {}, 'Трофеи'), D.trophies(sums, list).map((t) =>
+  bell(t.kind, D.KINDS[t.kind], t.n, t.best ? [h('b', {}, `★ ${t.cups}`), ` · рекорд ${t.best}`] : [])));
+
 let ratingKind = null; // какое упражнение раскрыто
-async function ratingCard(list, friend, my, his) {
+async function ratingCard(sums, friend, my, his) {
   const mine = await db.reps();
   const change = async (fn) => { await fn(); await render(true); autoSync(true); };
   return h('section', { className: 'card rating' },
     h('div', { className: 'month' }, h('h2', {}, 'Рейтинг'), h('span', { className: 'tally' }, h('b', {}, my), friend && [' : ', h('b', {}, his)])),
-    D.totals(mine, friend?.reps ?? [], list).map((r) => {
+    sums.map((r) => {
       const open = ratingKind === r.kind;
       const today = mine.filter((x) => x.kind === r.kind && !x.deleted && new Date(x.at).toDateString() === new Date().toDateString());
       return [
         h('button', { 'aria-expanded': String(open), 'aria-label': `${D.KINDS[r.kind]}: ${r.my}${friend ? ` и ${r.his}` : ''}`, onclick: guard(async () => { ratingKind = open ? null : r.kind; await render(true); }) },
           D.KINDS[r.kind], bar(r.kind, r.my, friend ? r.his : null)),
-        open && h('div', { className: 'in' }, setInput(r.kind, async (n, clear) => { clear(); await change(() => db.addReps(r.kind, n)); }),
+        open && h('div', { className: 'in' }, setInput(r.kind, async (n, clear) => { clear(); await withCheer(r.kind, () => change(() => db.addReps(r.kind, n))); }),
           today.length > 0 && h('div', { className: 'chips' }, today.map((s) => h('button', { onclick: guard(async () => {
             if (await ask(`Убрать подход ${s.n}?`, 'Убрать')) await change(() => db.removeReps(s.at));
           }) }, `+${s.n}`)))),
@@ -348,7 +384,8 @@ async function duelsView() {
   const friend = await db.meta('friend');
   const my = (await db.meta('name')) || 'Я';
   const list = await battles();
-  if (!cfg || !friend) return [h('h1', {}, 'Битвы'), h('button', { onclick: () => { location.hash = '#more'; } }, 'Подключить друга'), await ratingCard(list, null, my)];
+  const sums = await sumsOf(list, friend);
+  if (!cfg || !friend) return [h('h1', {}, 'Битвы'), h('button', { onclick: () => { location.hash = '#more'; } }, 'Подключить друга'), await ratingCard(sums, null, my), trophyCard(sums, list)];
   const his = friend.name || 'Друг';
   const change = (b, fn) => guard(async () => { await db.putDuel(b.id, (d) => ({ kind: b.kind, ...fn(d) })); await render(true); autoSync(true); });
   const head = (b, note) => h('div', { className: 'month' }, h('h2', {}, D.KINDS[b.kind]), h('span', { className: 'tally' }, note));
@@ -374,7 +411,7 @@ async function duelsView() {
       setInput(b.kind, async (n, clear) => {
         if (Date.now() >= b.endAt) { await render(); throw new Error('Битва окончена'); }
         clear();
-        await change(b, (d) => ({ sets: [...(d?.sets ?? []), { at: Math.max(Date.now(), b.startAt), n }] }))();
+        await withCheer(b.kind, change(b, (d) => ({ sets: [...(d?.sets ?? []), { at: Math.max(Date.now(), b.startAt), n }] })));
       }),
       b.sets.length > 0 && h('div', { className: 'chips' }, b.sets.map((s) => h('button', { onclick: guard(async () => {
         if (!(await ask(`Убрать подход ${s.n}?`, 'Убрать'))) return;
@@ -384,19 +421,13 @@ async function duelsView() {
 
   const free = Object.keys(D.KINDS).filter((k) => !live.some((b) => b.kind === k && b.state !== 'waiting'));
   const past = list.filter((b) => b.state === 'done' || b.state === 'declined').slice(0, 5);
-  const cups = D.trophies(list);
   return [
-    !(live[0] && playing(live[0])) && h('h1', {}, 'Битвы'), ...cards, await ratingCard(list, friend, my, his),
+    !(live[0] && playing(live[0])) && h('h1', {}, 'Битвы'), ...cards, await ratingCard(sums, friend, my, his),
     free.length > 0 && h('section', { className: 'card' }, h('h2', {}, 'Позвать'), free.map((kind) => h('button', { onclick: guard(async () => {
       await db.putDuel(`${Date.now()}-${cfg.role}`, () => ({ kind }));
       autoSync(true); await render(true); await call(kind);
     }) }, D.KINDS[kind]))),
-    cups.length > 0 && h('section', { className: 'card' }, h('h2', {}, 'Трофеи'), cups.map((t) => {
-      const days = t.days.slice(-8);
-      return h('div', {}, h('div', { className: 'month' }, h('span', {}, D.KINDS[t.kind]), h('span', { className: 'tally' }, h('b', {}, `★ ${t.cups}`), ` · рекорд ${t.best}`)),
-        h('div', { className: 'bars', role: 'img', 'aria-label': `Мои битвы: ${days.map((d) => d.n).join(', ')}` },
-          days.map((d) => h('i', { className: d.won ? 'won' : '', style: `height:${t.best ? Math.round((d.n / t.best) * 100) : 0}%` }))));
-    })),
+    trophyCard(sums, list),
     past.length > 0 && h('section', { className: 'card' }, past.map((b) => h('div', { className: 'month' },
       h('span', {}, `${D.KINDS[b.kind]}, ${new Date(b.startAt || b.invitedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`),
       h('span', { className: 'tally' }, b.state === 'declined' ? 'отказ' : `${b.my} : ${b.his}${D.cup(b) ? ' ★' : ''}`)))),

@@ -66,10 +66,14 @@ export function battles(mine, his, role, now) {
 // Ничья даёт кубок обоим, пустая битва — никому.
 export const cup = (b) => b.state === 'done' && b.my > 0 && b.my >= b.his;
 
-// Только мой прогресс: кубки, лучший день и суммы по битвам от старых к новым.
-export function trophies(list) {
-  return Object.keys(KINDS).map((kind) => {
-    const l = list.filter((b) => b.kind === kind && b.state === 'done').reverse();
-    return { kind, cups: l.filter(cup).length, best: Math.max(0, ...l.map((b) => b.my)), days: l.map((b) => ({ n: b.my, won: cup(b) })) };
-  }).filter((t) => t.days.length);
+// Отметки трофея. Подтягивания и брусья тяжелее, поэтому начинаются с 25.
+const HARD = [25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
+export const MARKS = { push: [50, 100, 250, 500, 1000, 2500, 5000, 10000, 20000], pull: HARD, dips: HARD };
+
+// Только мой прогресс. Повторения — из рейтинга, битвы дают звёздочки и рекорд.
+export function trophies(sums, list) {
+  return sums.map(({ kind, my }) => {
+    const l = list.filter((b) => b.kind === kind && b.state === 'done');
+    return { kind, n: my, cups: l.filter(cup).length, best: Math.max(0, ...l.map((b) => b.my)) };
+  });
 }

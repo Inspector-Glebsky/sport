@@ -77,7 +77,7 @@ function create(id, small) {
     if (!grab) return;
     const { far } = grab; grab = null; st.held = false;
     if (far > 5) { move(st, st.home, 13, .5); return; }
-    if (e.type !== 'pointerup' || st.b === null) return;
+    if (e.type !== 'pointerup' || st.b === null || st.idle) return;
     if (st.gap) { back(); return; }
     const d = st.a - st.b, sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
     show(true, sign(d), sign(-d)); st.gap = setTimeout(back, 2500);
@@ -87,12 +87,12 @@ function create(id, small) {
   return st;
 }
 
-// b === null: друга ещё нет. flood: при обгоне мой цвет на миг заливает всё.
-export function board(id, { a, b, names, soft, small, flood }) {
+// idle: просто цифры, разрыв по нажатию не нужен. b === null: друга ещё нет. flood: при обгоне мой цвет на миг заливает всё.
+export function board(id, { a, b, names, soft, small, flood, idle }) {
   const old = boards.get(id), st = old ?? create(id, small);
   const over = flood && old && !still.matches && b !== null && st.b !== null && st.a <= st.b && a > b;
   if (st.gap && (st.a !== a || st.b !== b)) { clearTimeout(st.gap); st.gap = 0; }
-  st.a = a; st.b = b; st.home = b === null ? 50 : share(a, b, soft);
+  st.a = a; st.b = b; st.idle = idle; st.home = b === null ? 50 : share(a, b, soft);
   st.nums.forEach((o, i) => { o.name.textContent = names[i]; });
   if (!st.gap) { put(st.nums[0], String(a), !!old); put(st.nums[1], b === null ? '–' : String(b), !!old); }
   st.el.setAttribute('aria-label', `${names[0]}: ${a}, ${names[1]}: ${b ?? 'нет данных'}`);
