@@ -38,6 +38,20 @@ function beep(audio, good) {
   }
 }
 
+// Плоские значки в стиле табло. Знаки из шрифта на каждом телефоне выглядят по-своему.
+const ICONS = {
+  close: 'M5 5L19 19M19 5L5 19',
+  flip: 'M4 8H19M14 3L19 8L14 13M20 16.5H5M10 11.5L5 16.5L10 21.5', // стрелки навстречу: поменять камеры местами
+  frame: 'M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16', // уголки видоискателя и человек: как попасть в кадр
+};
+function icon(name) {
+  const make = (tag, props) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) e.setAttribute(k, v); return e; };
+  const s = make('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  s.append(make('path', { d: ICONS[name] }));
+  if (name === 'frame') s.append(make('path', { d: 'M12 5.2A2.4 2.4 0 1 1 11.99 5.2ZM7.6 18V14.4A3 3 0 0 1 10.6 11.4H13.4A3 3 0 0 1 16.4 14.4V18Z', fill: 'currentColor', stroke: 'none' }));
+  return s;
+}
+
 const HINTS = {
   push: 'Поставь телефон сбоку, чтобы было видно всё тело',
   dips: 'Поставь телефон сбоку, чтобы было видно руки и корпус',
@@ -69,12 +83,12 @@ export async function countReps(h, kind, audio) {
         video.srcObject = stream; mirror(); saveFace(face);
         await video.play();
       } catch (e) { if (live) { console.error(e); status.textContent = 'Камера не открылась'; } } finally { flip.disabled = false; }
-    } }, '↻');
+    } }, icon('flip'));
     const total = h('b', { className: 'cam-count' }, '0');
     const status = h('p', { className: 'cam-status', role: 'status' }, 'Загружаю…');
     const show = (on) => { hint.hidden = !on; help.hidden = on; try { localStorage.setItem(hintKey(kind), on ? 'on' : 'off'); } catch { /* запомним до закрытия */ } };
-    const hint = h('div', { className: 'cam-hint' }, h('p', {}, HINTS[kind]), h('button', { 'aria-label': 'Убрать подсказку', onclick: () => show(false) }, '✗'));
-    const help = h('button', { className: 'cam-help', 'aria-label': 'Показать подсказку', onclick: () => show(true) }, '?');
+    const hint = h('div', { className: 'cam-hint' }, h('p', {}, HINTS[kind]), h('button', { 'aria-label': 'Убрать подсказку', onclick: () => show(false) }, icon('close')));
+    const help = h('button', { className: 'cam-help', 'aria-label': 'Показать подсказку', onclick: () => show(true) }, icon('frame'));
     const dialog = h('dialog', { className: 'cam' }, video, canvas, h('div', { className: 'cam-top' }, total, status), help,
       h('div', { className: 'cam-bottom' }, hint, h('div', { className: 'two' },
         h('button', { onclick: () => dialog.close() }, 'Отмена'), h('button', { className: 'main', onclick: () => dialog.close('ok') }, 'Готово'))), flip);

@@ -134,5 +134,7 @@ dialog.cam { width: 100%; height: 100%; max-width: none; max-height: none; borde
 .cam-bottom { position: absolute; inset: auto 16px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 12px; max-width: 520px; margin: auto; }
 .cam button { background: #000000b0; border-color: #ffffff70; color: #fff; } .cam button.main { background: var(--me); border-color: #fff; color: var(--on); min-height: 48px; font-size: inherit; }
 .cam-hint { display: grid; grid-template-columns: 1fr 48px; gap: 8px; align-items: center; background: #000000b0; border-radius: 4px; padding: 10px 10px 10px 16px; } .cam-hint[hidden] { display: none; }
-.cam-hint button, .cam .cam-help, .cam .cam-flip { width: 48px; padding: 0; }
-.cam .cam-help { position: absolute; top: calc(16px + env(safe-area-inset-top)); right: 16px; border-radius: 50%; } .cam .cam-flip { position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 16px; border-radius: 50%; font-size: 24px; line-height: 1; } .cam-help[hidden] { display: none; }
+.cam svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2.6; }
+.cam-hint button, .cam .cam-help, .cam .cam-flip { display: grid; place-items: center; width: 48px; min-height: 48px; padding: 0; border: 0; }
+.cam-hint button { background: none; }
+.cam .cam-help, .cam .cam-flip { position: absolute; top: calc(16px + env(safe-area-inset-top)); background: #fff; color: #111214; } .cam .cam-help { right: 16px; } .cam .cam-flip { left: 16px; } .cam .cam-help[hidden] { display: none; }

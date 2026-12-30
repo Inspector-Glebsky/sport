@@ -1,5 +1,5 @@
 // Поднимать при каждой правке приложения, вместе с VERSION в app.js.
-const VERSION = '1.16';
+const VERSION = '1.17';
 const FILES = ['./', 'index.html', 'style.css', 'theme.js', 'font-cyr.woff2', 'font-lat.woff2', 'app.js', 'board.js', 'bell.js', 'logic.js', 'db.js', 'duels.js', 'reps.js', 'camera.js', 'sync.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 // Распознавание для камеры (около 10 МБ) качаем при первом включении и храним между версиями.
 const POSE = 'pose-1.5.0';
