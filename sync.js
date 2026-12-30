@@ -1,7 +1,8 @@
 // Синхронизация через приватный репозиторий GitHub.
-// У каждого своя папка (a или b): data.json и photos/ДАТА-НОМЕР.jpg. Чужую папку только читаем.
+// У каждого своя папка (a или b): data.json, diary-ГОД-МЕСЯЦ.json и photos/ДАТА-НОМЕР.jpg. Чужую папку только читаем.
 import * as db from './db.js';
 import { parseBackup } from './logic.js';
+import { toFile, fromFile, stamp } from './diary.js';
 
 const API = 'https://api.github.com/repos/';
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
@@ -59,6 +60,7 @@ async function photoFrom(cfg, path) {
 export async function connect(input) {
   const cfg = checkCfg(input);
   await check(cfg);
+  await db.setMeta('diarySync', null);
   await db.setMeta('sync', cfg);
 }
 export async function check(input) {
@@ -70,6 +72,32 @@ export async function check(input) {
 // ---- Обмен ----
 const photoName = (e) => `${e.date}-${e.photoId ?? 0}.jpg`;
 const dataOf = (name, entries, duels, reps) => JSON.stringify({ app: 'sport-tracker', version: 1, name, entries, duels, reps });
+
+// Дневник по месяцам. GitHub отдаёт содержимое файла только до 1 МБ, поэтому год в один файл не складываем.
+// В diarySync помним, какие версии файлов уже видели: неизменившиеся месяцы не качаем и не отправляем.
+const DIARY = /^diary-(\d{4}-\d{2})\.json$/;
+const months = async (cfg, dir) => new Map(((await orNull(call(cfg, `/contents/${dir}`))) ?? []).filter((f) => DIARY.test(f.name)).map((f) => [f.name.match(DIARY)[1], f.sha]));
+async function diaries(cfg, mineDir, friendDir) {
+  const seen = { ...(await db.meta('diarySync')) };
+  const path = (dir, m) => `${dir}/diary-${m}.json`;
+  const load = async (dir, m) => { const f = await call(cfg, `/contents/${path(dir, m)}`); return { sha: f.sha, days: fromFile(fromB64(f.content.replace(/\s/g, '')), m) }; };
+  const mine = await months(cfg, mineDir);
+  for (const m of new Set([...mine.keys(), ...(await db.diaryMonths())])) {
+    const p = path(mineDir, m);
+    let sha = mine.get(m), there = sha ? seen[p]?.stamp : undefined;
+    if (sha && sha !== seen[p]?.sha) { const f = await load(mineDir, m); sha = f.sha; there = stamp(f.days); await db.mergeDays(f.days); }
+    const days = await db.diaryMonth(m), now = stamp(days);
+    if (now !== there) sha = (await put(cfg, p, toB64(toFile(days)), sha)).content.sha;
+    seen[p] = { sha, stamp: now }; await db.setMeta('diarySync', seen);
+  }
+  for (const [m, sha] of await months(cfg, friendDir)) {
+    const p = path(friendDir, m);
+    if (seen[p]?.sha === sha) continue;
+    const f = await load(friendDir, m);
+    await db.setFriendMonth(m, f.days);
+    seen[p] = { sha: f.sha }; await db.setMeta('diarySync', seen);
+  }
+}
 
 async function once(cfg) {
   const mineDir = cfg.role;
@@ -107,7 +135,10 @@ async function once(cfg) {
     if (!keep.has(name)) await call(cfg, `/contents/${mineDir}/photos/${name}`, { method: 'DELETE', body: { message: 'sync cleanup', sha } });
   }
 
-  // 5. Друг.
+  // 5. Дневник.
+  await diaries(cfg, mineDir, friendDir);
+
+  // 6. Друг.
   const his = await file(cfg, `${friendDir}/data.json`);
   if (his) {
     const d = parseBackup(fromB64(his.content.replace(/\s/g, '')));

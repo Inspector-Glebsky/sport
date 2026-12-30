@@ -19,19 +19,11 @@ export function cleanDuel(d) {
 }
 export const cleanDuels = (list) => (Array.isArray(list) ? list : []).map(cleanDuel).filter(Boolean);
 
-// Подходы вне битв. at — время и заодно номер, удалённый остаётся с пометкой.
+// Подходы вне битв из прежнего «Рейтинга»: на экране их больше нет, но записи храним. at — время и заодно номер, удалённый остаётся с пометкой.
 export function cleanReps(list) {
   return (Array.isArray(list) ? list : []).slice(-20000)
     .map((r) => ({ at: num(r?.at), kind: r?.kind, n: num(r?.n), updatedAt: num(r?.updatedAt), deleted: r?.deleted === true }))
     .filter((r) => r.at && r.n && r.n <= 1000 && Object.hasOwn(KINDS, r.kind));
-}
-// Рейтинг: всё, что сделано вне тренировок, вместе с битвами.
-export function totals(mine, his, list) {
-  const sum = (reps, kind) => reps.filter((r) => r.kind === kind && !r.deleted).reduce((a, r) => a + r.n, 0);
-  return Object.keys(KINDS).map((kind) => {
-    const b = list.filter((x) => x.kind === kind);
-    return { kind, my: sum(mine, kind) + b.reduce((a, x) => a + x.my, 0), his: sum(his, kind) + b.reduce((a, x) => a + x.his, 0) };
-  });
 }
 
 // Складываем половины. role — моя папка (a или b), буква в номере битвы — кто позвал.
@@ -63,17 +55,9 @@ export function battles(mine, his, role, now) {
   return out.sort((a, b) => b.invitedAt - a.invitedAt);
 }
 
-// Ничья даёт кубок обоим, пустая битва — никому.
-export const cup = (b) => b.state === 'done' && b.my > 0 && b.my >= b.his;
+// Трофей — выигранная битва, от новых к старым. Ничья и поражение трофея не дают.
+export const wins = (list) => list.filter((b) => b.state === 'done' && b.my > b.his);
 
-// Отметки трофея. Подтягивания и брусья тяжелее, поэтому начинаются с 25.
+// Отметки, из которых собрана гантель. Подтягивания и брусья тяжелее, поэтому начинаются с 25.
 const HARD = [25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
 export const MARKS = { push: [50, 100, 250, 500, 1000, 2500, 5000, 10000, 20000], pull: HARD, dips: HARD };
-
-// Только мой прогресс. Повторения — из рейтинга, битвы дают звёздочки и рекорд.
-export function trophies(sums, list) {
-  return sums.map(({ kind, my }) => {
-    const l = list.filter((b) => b.kind === kind && b.state === 'done');
-    return { kind, n: my, cups: l.filter(cup).length, best: Math.max(0, ...l.map((b) => b.my)) };
-  });
-}

@@ -100,14 +100,3 @@ export function board(id, { a, b, names, soft, small, flood, idle }) {
   if (over) { move(st, 100, 11); st.flood = setTimeout(() => move(st, st.home), 750); } else if (!st.held) move(st, st.home);
   return st.el;
 }
-
-// Полоска рейтинга: та же граница, только тонкая. Помнит прошлую долю, чтобы не начинать с середины при каждом обновлении.
-const shares = new Map();
-export function bar(id, a, b) {
-  const to = b === null ? 100 : share(a, b, reps(a, b));
-  const e = el('span', 'split', el('span', 'fill'), el('span', 'n', String(a)));
-  if (b !== null) e.append(el('span', 'n', String(b)));
-  e.style.setProperty('--s', `${shares.get(id) ?? 50}%`); shares.set(id, to);
-  requestAnimationFrame(() => requestAnimationFrame(() => e.style.setProperty('--s', `${to}%`)));
-  return e;
-}
