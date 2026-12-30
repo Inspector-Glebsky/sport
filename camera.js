@@ -1,5 +1,5 @@
 // Счёт повторов камерой. Кадры разбираются прямо в телефоне: видео не сохраняется и никуда не уходит.
-import { pushUps } from './reps.js';
+import { counter } from './reps.js';
 
 const BONES = [[11, 13], [13, 15], [12, 14], [14, 16], [11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 const url = (f) => new URL(`pose/${f}`, import.meta.url).href;
@@ -22,10 +22,18 @@ async function camera() {
   } catch (e) { throw new Error(e.name === 'NotAllowedError' ? 'Нет доступа к камере' : 'Камера не открылась'); }
 }
 
-const hintOff = () => { try { return localStorage.getItem('camHint') === 'off'; } catch { return false; } };
+const HINTS = {
+  push: 'Поставь телефон сбоку, чтобы было видно всё тело',
+  dips: 'Поставь телефон сбоку, чтобы было видно руки и корпус',
+  pull: 'Поставь телефон сзади, чтобы было видно руки и корпус',
+};
+const STATUS = { lost: 'Не вижу тебя целиком', side: 'Повернись спиной к телефону' };
+// Подсказку убирают отдельно для каждого упражнения: ставить телефон надо по-разному.
+const hintKey = (kind) => (kind === 'push' ? 'camHint' : `camHint-${kind}`);
+const hintOff = (kind) => { try { return localStorage.getItem(hintKey(kind)) === 'off'; } catch { return false; } };
 
 // Возвращает число повторов или null, если отменили. Экран поверх остальных, адрес не меняется: иначе iPhone снова спросит доступ.
-export async function countReps(h) {
+export async function countReps(h, kind) {
   const stream = await camera();
   let lock = null; let live = true; let count = 0;
   try {
@@ -33,21 +41,21 @@ export async function countReps(h) {
     const canvas = h('canvas', {});
     const total = h('b', { className: 'cam-count' }, '0');
     const status = h('p', { className: 'cam-status', role: 'status' }, 'Загружаю…');
-    const show = (on) => { hint.hidden = !on; help.hidden = on; try { localStorage.setItem('camHint', on ? 'on' : 'off'); } catch { /* запомним до закрытия */ } };
-    const hint = h('div', { className: 'cam-hint' }, h('p', {}, 'Поставь телефон сбоку, чтобы было видно всё тело'), h('button', { 'aria-label': 'Убрать подсказку', onclick: () => show(false) }, '✗'));
+    const show = (on) => { hint.hidden = !on; help.hidden = on; try { localStorage.setItem(hintKey(kind), on ? 'on' : 'off'); } catch { /* запомним до закрытия */ } };
+    const hint = h('div', { className: 'cam-hint' }, h('p', {}, HINTS[kind]), h('button', { 'aria-label': 'Убрать подсказку', onclick: () => show(false) }, '✗'));
     const help = h('button', { className: 'cam-help', 'aria-label': 'Показать подсказку', onclick: () => show(true) }, '?');
     const dialog = h('dialog', { className: 'cam' }, video, canvas, h('div', { className: 'cam-top' }, total, status), help,
       h('div', { className: 'cam-bottom' }, hint, h('div', { className: 'two' },
         h('button', { onclick: () => dialog.close() }, 'Отмена'), h('button', { className: 'main', onclick: () => dialog.close('ok') }, 'Готово'))));
     const closed = new Promise((ok) => { dialog.addEventListener('close', ok, { once: true }); });
-    show(!hintOff());
+    show(!hintOff(kind));
     document.body.append(dialog); dialog.showModal();
     try {
       await video.play();
       lock = await navigator.wakeLock?.request('screen').catch(() => null);
       const pose = await Promise.race([load(), closed.then(() => null)]);
       if (pose && dialog.open) {
-        const next = pushUps();
+        const next = counter(kind);
         const g = canvas.getContext('2d');
         let last = -1;
         const tick = () => {
@@ -65,7 +73,7 @@ export async function countReps(h) {
           }
           const r = next(points, w, hh, now);
           if (r.count !== count) { count = r.count; total.textContent = String(count); }
-          status.textContent = r.state === 'lost' ? 'Не вижу тебя целиком' : '';
+          status.textContent = STATUS[r.state] ?? '';
           if (!points) return;
           g.lineWidth = w / 160; g.lineCap = 'round'; g.strokeStyle = r.state === 'ok' ? '#6cc486' : '#ffffff90';
           for (const [a, b] of BONES) {

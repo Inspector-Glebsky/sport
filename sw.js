@@ -1,5 +1,5 @@
 // Поднимать при каждой правке приложения, вместе с VERSION в app.js.
-const VERSION = 'v10';
+const VERSION = 'v11';
 const FILES = ['./', 'index.html', 'style.css', 'theme.js', 'app.js', 'logic.js', 'db.js', 'duels.js', 'reps.js', 'camera.js', 'sync.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 // Распознавание для камеры (около 10 МБ) качаем при первом включении и храним между версиями.
 const POSE = 'pose-1.5.0';
@@ -16,8 +16,12 @@ self.addEventListener('fetch', (e) => {
       const old = await c.match(e.request);
       if (old) return old;
       const r = await fetch(e.request);
-      if (r.ok) await c.put(e.request, r.clone());
-      return r;
+      if (!r.ok) return r;
+      // Сначала скачиваем целиком: запись большого файла в кэш прямо из сети у Chrome обрывалась, и камера не открывалась.
+      const body = await r.arrayBuffer();
+      const copy = () => new Response(body, { headers: { 'Content-Type': r.headers.get('Content-Type') ?? 'application/octet-stream' } });
+      await c.put(e.request, copy()).catch(() => {}); // нет места: в другой раз скачаем снова
+      return copy();
     }));
     return;
   }

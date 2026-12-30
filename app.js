@@ -3,7 +3,7 @@ import * as db from './db.js';
 import * as D from './duels.js';
 import { sync, connect, check, makeCode, readCode, Offline } from './sync.js';
 
-const VERSION = 'v10'; // та же, что в sw.js: publish.sh это проверяет
+const VERSION = 'v11'; // та же, что в sw.js: publish.sh это проверяет
 const screen = document.getElementById('screen');
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -18,7 +18,7 @@ function h(tag, props = {}, ...kids) {
     else if (k in el && k !== 'list') el[k] = v;
     else el.setAttribute(k, v);
   }
-  el.append(...kids.flat().filter((x) => x !== null && x !== undefined && x !== false));
+  el.append(...kids.flat(3).filter((x) => x !== null && x !== undefined && x !== false));
   return el;
 }
 
@@ -260,12 +260,52 @@ async function settle() {
 const left = (ms) => { const m = Math.max(1, Math.ceil(ms / 60000)); return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
 const call = (kind) => shareText(`Вызываю на ${D.KINDS[kind].toLowerCase()}! Сутки, у кого больше. Принимай в приложении «Три в неделю»`, 'Вызов скопирован');
 
+// Ввод подхода: числом или камерой. Один и тот же в битве и в рейтинге.
+function setInput(kind, add) {
+  const input = h('input', { type: 'text', inputMode: 'numeric', maxLength: 4, 'aria-label': `${D.KINDS[kind]}: подход`, placeholder: '0' });
+  const send = guard(async () => {
+    const n = Number(input.value.trim());
+    if (!Number.isInteger(n) || n < 1 || n > 1000) throw new Error('Нужно число от 1 до 1000');
+    await add(n, () => { input.value = ''; });
+  });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+  return [h('div', { className: 'two add' }, input, h('button', { className: 'main', onclick: send }, 'Добавить')),
+    h('button', { onclick: guard(async (e) => {
+      const btn = e.currentTarget; btn.disabled = true;
+      try {
+        const { countReps } = await import('./camera.js');
+        const n = await countReps(h, kind);
+        if (n) { input.value = String(n); input.focus(); }
+      } finally { btn.disabled = false; }
+    }) }, 'Камера')];
+}
+
+let ratingKind = null; // какое упражнение раскрыто
+async function ratingCard(list, friend, my, his) {
+  const mine = await db.reps();
+  const change = async (fn) => { await fn(); await render(true); autoSync(true); };
+  return h('section', { className: 'card rating' },
+    h('div', { className: 'month' }, h('h2', {}, 'Рейтинг'), h('span', { className: 'tally' }, h('b', {}, my), friend && [' : ', h('b', {}, his)])),
+    D.totals(mine, friend?.reps ?? [], list).map((r) => {
+      const open = ratingKind === r.kind;
+      const today = mine.filter((x) => x.kind === r.kind && !x.deleted && new Date(x.at).toDateString() === new Date().toDateString());
+      return [
+        h('button', { className: 'month', 'aria-expanded': String(open), onclick: guard(async () => { ratingKind = open ? null : r.kind; await render(true); }) },
+          h('span', {}, D.KINDS[r.kind]), h('span', { className: 'tally' }, h('b', {}, String(r.my)), friend && [' : ', h('b', {}, String(r.his))])),
+        open && h('div', { className: 'in' }, setInput(r.kind, async (n, clear) => { clear(); await change(() => db.addReps(r.kind, n)); }),
+          today.length > 0 && h('div', { className: 'chips' }, today.map((s) => h('button', { onclick: guard(async () => {
+            if (await ask(`Убрать подход ${s.n}?`, 'Убрать')) await change(() => db.removeReps(s.at));
+          }) }, `+${s.n}`)))),
+      ];
+    }));
+}
+
 async function duelsView() {
   const cfg = await db.meta('sync');
   const friend = await db.meta('friend');
-  if (!cfg || !friend) return [h('h1', {}, 'Битвы'), h('button', { onclick: () => { location.hash = '#more'; } }, 'Подключить друга')];
-  const list = await battles();
   const my = (await db.meta('name')) || 'Я';
+  const list = await battles();
+  if (!cfg || !friend) return [h('h1', {}, 'Битвы'), h('button', { onclick: () => { location.hash = '#more'; } }, 'Подключить друга'), await ratingCard(list, null, my)];
   const his = friend.name || 'Друг';
   const change = (b, fn) => guard(async () => { await db.putDuel(b.id, (d) => ({ kind: b.kind, ...fn(d) })); await render(true); autoSync(true); });
   const head = (b, note) => h('div', { className: 'month' }, h('h2', {}, D.KINDS[b.kind]), h('span', { className: 'tally' }, note));
@@ -284,25 +324,12 @@ async function duelsView() {
         h('button', { onclick: guard(() => call(b.kind)) }, 'Напомнить')));
     }
     if (b.state === 'waiting') return h('section', { className: 'card' }, head(b, 'ждём итог'), score(b));
-    const input = h('input', { type: 'text', inputMode: 'numeric', maxLength: 4, 'aria-label': `${D.KINDS[b.kind]}: подход`, placeholder: '0' });
-    const add = guard(async () => {
-      const n = Number(input.value.trim());
-      if (!Number.isInteger(n) || n < 1 || n > 1000) throw new Error('Нужно число от 1 до 1000');
-      if (Date.now() >= b.endAt) { await render(); throw new Error('Битва окончена'); }
-      input.value = '';
-      await change(b, (d) => ({ sets: [...(d?.sets ?? []), { at: Math.max(Date.now(), b.startAt), n }] }))();
-    });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
     return h('section', { className: 'card' }, head(b, `ещё ${left(b.endAt - Date.now())}`), score(b),
-      h('div', { className: 'two add' }, input, h('button', { className: 'main', onclick: add }, 'Добавить')),
-      b.kind === 'push' && h('button', { onclick: guard(async (e) => {
-        const btn = e.currentTarget; btn.disabled = true;
-        try {
-          const { countReps } = await import('./camera.js');
-          const n = await countReps(h);
-          if (n) { input.value = String(n); input.focus(); }
-        } finally { btn.disabled = false; }
-      }) }, 'Камера'),
+      setInput(b.kind, async (n, clear) => {
+        if (Date.now() >= b.endAt) { await render(); throw new Error('Битва окончена'); }
+        clear();
+        await change(b, (d) => ({ sets: [...(d?.sets ?? []), { at: Math.max(Date.now(), b.startAt), n }] }))();
+      }),
       b.sets.length > 0 && h('div', { className: 'chips' }, b.sets.map((s) => h('button', { onclick: guard(async () => {
         if (!(await ask(`Убрать подход ${s.n}?`, 'Убрать'))) return;
         await change(b, (d) => { const i = d.sets.findIndex((x) => x.at === s.at && x.n === s.n); return { sets: d.sets.filter((_, k) => k !== i) }; })();
@@ -313,7 +340,7 @@ async function duelsView() {
   const past = list.filter((b) => b.state === 'done' || b.state === 'declined').slice(0, 5);
   const cups = D.trophies(list);
   return [
-    h('h1', {}, 'Битвы'), ...cards,
+    h('h1', {}, 'Битвы'), ...cards, await ratingCard(list, friend, my, his),
     free.length > 0 && h('section', { className: 'card' }, h('h2', {}, 'Позвать'), free.map((kind) => h('button', { onclick: guard(async () => {
       await db.putDuel(`${Date.now()}-${cfg.role}`, () => ({ kind }));
       autoSync(true); await render(true); await call(kind);
@@ -332,7 +359,7 @@ async function duelsView() {
 
 async function exportFile(withPhotos) {
   const data = { app: 'sport-tracker', version: 1, name: (await db.meta('name')) || '', exportedAt: new Date().toISOString(),
-    entries: await db.entries(), duels: await db.duels(), photos: withPhotos ? await db.allPhotos() : {} };
+    entries: await db.entries(), duels: await db.duels(), reps: await db.reps(), photos: withPhotos ? await db.allPhotos() : {} };
   const name = `sport-${L.localToday()}${withPhotos ? '' : '-без-фото'}.json`;
   const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
@@ -427,7 +454,7 @@ async function more() {
       filePicker('Восстановить из копии', json, async (f) => {
         const d = L.parseBackup(await f.text());
         if (!(await ask(`Добавить в мои записи данные из файла${d.name ? ` («${d.name}»)` : ''}?`, 'Добавить'))) return;
-        toast(`Восстановлено записей: ${await db.restore(d)}`); await db.mergeDuels(d.duels); autoSync(true);
+        toast(`Восстановлено записей: ${await db.restore(d)}`); await db.mergeDuels(d.duels); await db.mergeReps(d.reps); autoSync(true);
       }),
       synced && h('button', { className: 'bad', onclick: guard(async () => {
         if (!(await ask('Отключить синхронизацию? Записи в телефоне останутся.', 'Отключить'))) return;

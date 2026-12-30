@@ -19,6 +19,21 @@ export function cleanDuel(d) {
 }
 export const cleanDuels = (list) => (Array.isArray(list) ? list : []).map(cleanDuel).filter(Boolean);
 
+// Подходы вне битв. at — время и заодно номер, удалённый остаётся с пометкой.
+export function cleanReps(list) {
+  return (Array.isArray(list) ? list : []).slice(-20000)
+    .map((r) => ({ at: num(r?.at), kind: r?.kind, n: num(r?.n), updatedAt: num(r?.updatedAt), deleted: r?.deleted === true }))
+    .filter((r) => r.at && r.n && r.n <= 1000 && Object.hasOwn(KINDS, r.kind));
+}
+// Рейтинг: всё, что сделано вне тренировок, вместе с битвами.
+export function totals(mine, his, list) {
+  const sum = (reps, kind) => reps.filter((r) => r.kind === kind && !r.deleted).reduce((a, r) => a + r.n, 0);
+  return Object.keys(KINDS).map((kind) => {
+    const b = list.filter((x) => x.kind === kind);
+    return { kind, my: sum(mine, kind) + b.reduce((a, x) => a + x.my, 0), his: sum(his, kind) + b.reduce((a, x) => a + x.his, 0) };
+  });
+}
+
 // Складываем половины. role — моя папка (a или b), буква в номере битвы — кто позвал.
 // Состояния: incoming, outgoing, declined, cancelled, expired, active, waiting, done.
 export function battles(mine, his, role, now) {

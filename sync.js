@@ -69,7 +69,7 @@ export async function check(input) {
 
 // ---- Обмен ----
 const photoName = (e) => `${e.date}-${e.photoId ?? 0}.jpg`;
-const dataOf = (name, entries, duels) => JSON.stringify({ app: 'sport-tracker', version: 1, name, entries, duels });
+const dataOf = (name, entries, duels, reps) => JSON.stringify({ app: 'sport-tracker', version: 1, name, entries, duels, reps });
 
 async function once(cfg) {
   const mineDir = cfg.role;
@@ -82,6 +82,7 @@ async function once(cfg) {
     const d = parseBackup(remoteText);
     await db.merge(d.entries);
     if (d.duels.length) await db.mergeDuels(d.duels);
+    if (d.reps.length) await db.mergeReps(d.reps);
     if (d.name && !(await db.meta('name'))) await db.setMeta('name', d.name);
   }
 
@@ -97,7 +98,7 @@ async function once(cfg) {
   }
 
   // 3. Записи — после фото, чтобы друг не увидел день без снимка.
-  const text = dataOf((await db.meta('name')) ?? '', entries, await db.duels());
+  const text = dataOf((await db.meta('name')) ?? '', entries, await db.duels(), await db.reps());
   if (text !== remoteText) await put(cfg, `${mineDir}/data.json`, toB64(text), remote?.sha);
 
   // 4. Убрать фото удалённых и заменённых дней.

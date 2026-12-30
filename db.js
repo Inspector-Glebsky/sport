@@ -82,7 +82,7 @@ export const addPhoto = (date, photoId, img) => tx(['entries', 'photos'], 'readw
 });
 
 export const setFriendEntries = (data, dropPhotos) => tx(['meta', 'friendPhotos'], 'readwrite', (t) => {
-  t.objectStore('meta').put({ name: data.name, entries: data.entries, duels: data.duels, loadedAt: Date.now() }, 'friend');
+  t.objectStore('meta').put({ name: data.name, entries: data.entries, duels: data.duels, reps: data.reps, loadedAt: Date.now() }, 'friend');
   for (const d of dropPhotos) t.objectStore('friendPhotos').delete(d);
 });
 export const addFriendPhoto = (date, img) => tx(['friendPhotos'], 'readwrite', (t) => { t.objectStore('friendPhotos').put(img, date); });
@@ -103,3 +103,13 @@ const editDuels = (fn) => tx(['meta'], 'readwrite', (t) => {
 export const duels = async () => (await meta('duels')) ?? [];
 export const putDuel = (id, change) => editDuels((map) => { map.set(id, cleanDuel({ ...map.get(id), ...change(map.get(id)), id, updatedAt: Date.now() })); });
 export const mergeDuels = (list) => editDuels((map) => { for (const d of list) if (!(map.get(d.id)?.updatedAt >= d.updatedAt)) map.set(d.id, d); });
+
+// ---- Подходы вне битв ----
+const editReps = (fn) => tx(['meta'], 'readwrite', (t) => {
+  const s = t.objectStore('meta');
+  s.get('reps').onsuccess = (ev) => { const map = new Map((ev.target.result ?? []).map((r) => [r.at, r])); fn(map); s.put([...map.values()].sort((a, b) => a.at - b.at), 'reps'); };
+});
+export const reps = async () => (await meta('reps')) ?? [];
+export const addReps = (kind, n) => editReps((map) => { let at = Date.now(); while (map.has(at)) at++; map.set(at, { at, kind, n, updatedAt: at, deleted: false }); });
+export const removeReps = (at) => editReps((map) => { const r = map.get(at); if (r) map.set(at, { ...r, updatedAt: Math.max(Date.now(), r.updatedAt + 1), deleted: true }); });
+export const mergeReps = (list) => editReps((map) => { for (const r of list) if (!(map.get(r.at)?.updatedAt >= r.updatedAt)) map.set(r.at, r); });
