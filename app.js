@@ -3,7 +3,7 @@ import * as db from './db.js';
 import * as D from './duels.js';
 import { sync, connect, check, makeCode, readCode, Offline } from './sync.js';
 
-const VERSION = 'v11'; // та же, что в sw.js: publish.sh это проверяет
+const VERSION = '1.12'; // та же, что в sw.js: publish.sh это проверяет
 const screen = document.getElementById('screen');
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -273,8 +273,12 @@ function setInput(kind, add) {
     h('button', { onclick: guard(async (e) => {
       const btn = e.currentTarget; btn.disabled = true;
       try {
-        const { countReps } = await import('./camera.js');
-        const n = await countReps(h, kind);
+        // Звук включаем сразу по нажатию: позже айфон его не разрешит.
+        const Audio = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+        const audio = Audio && new Audio();
+        audio?.resume().catch(() => {});
+        let n;
+        try { n = await (await import('./camera.js')).countReps(h, kind, audio); } finally { audio?.close().catch(() => {}); }
         if (n) { input.value = String(n); input.focus(); }
       } finally { btn.disabled = false; }
     }) }, 'Камера')];

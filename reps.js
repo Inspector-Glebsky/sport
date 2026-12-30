@@ -1,13 +1,14 @@
 // Счёт повторов по точкам тела (MediaPipe Pose, 33 точки, координаты от 0 до 1).
 // Все пороги подобраны по видео Арсения, точки с них лежат в tests/*-video.json.
 const SIDES = [{ sh: 11, el: 13, wr: 15, hip: 23 }, { sh: 12, el: 14, wr: 16, hip: 24 }];
-const BASE = { seen: 0.5, lostMs: 1000, smoothMs: 250, minMs: 500 };
+// tried и again: движение было, но повтор неполный (сгиб меньше нужного или руки между повторами не выпрямлены).
+const BASE = { tried: 120, again: 115, readyMs: 400, seen: 0.5, lostMs: 1000, smoothMs: 250, minMs: 500 };
 // up и down: угол в локте; depth: насколько плечо ниже локтя, в долях длины плеча (0 = вровень).
 // Отжимания: полные 0…0,3, неполные -0,2 и -0,35. Брусья: полные 0,15…0,45, неполные -0,1 и 0,02.
 export const PUSH = { ...BASE, up: 140, down: 90, depth: -0.1, pose: (sh, wr, hip) => Math.abs(sh.y - hip.y) <= Math.abs(sh.x - hip.x) && wr.y > sh.y };
 export const DIPS = { ...BASE, up: 140, down: 95, depth: 0.08, pose: (sh, wr) => wr.y > sh.y };
 // top: насколько локти ниже плеч в верхней точке, в длинах плеча. Полные 0,97…1,2, неполное 0,4.
-export const PULL = { ...BASE, up: 140, top: 0.6, rise: 1, wide: 0.2, minMs: 300, smoothMs: 450 };
+export const PULL = { ...BASE, up: 140, top: 0.6, rise: 1, tried: 0.7, wide: 0.2, minMs: 300, smoothMs: 450 };
 
 const seen = (p) => p?.visibility ?? 0;
 const mid = (a, b) => (a + b) / 2;
@@ -27,8 +28,8 @@ const scaled = (points, width, height) => (i) => ({ x: points[i].x * width, y: p
 
 // Отжимания и брусья, вид сбоку: руки прямые → плечо опустилось до локтя → снова прямые.
 function bends(rules) {
-  let count = 0; let phase = null; let okAt = 0; let upAt = 0; const smooth = smoother(rules.smoothMs);
-  const lose = (t, state) => { if (t - okAt > rules.lostMs) { phase = null; smooth.clear(); } return { count, state }; };
+  let count = 0; let miss = 0; let phase = null; let okAt = 0; let upAt = 0; let low = 180; let high = 0; let still = 0; let ready = false; const smooth = smoother(rules.smoothMs);
+  const lose = (t, state) => { if (t - okAt > rules.lostMs) { phase = null; ready = false; smooth.clear(); } return { count, miss, state }; };
   return (points, width, height, t) => {
     if (!points) return lose(t, 'lost');
     const best = SIDES.map((s) => ({ s, v: Math.min(seen(points[s.sh]), seen(points[s.el]), seen(points[s.wr])) })).sort((a, b) => b.v - a.v)[0];
@@ -40,17 +41,24 @@ function bends(rules) {
     const [angle, depth] = smooth.add(t, [elbow(sh, el, wr), (sh.y - el.y) / (Math.hypot(sh.x - el.x, sh.y - el.y) || 1)]);
     if (angle >= rules.up) {
       if (phase === 'down' && t - upAt >= rules.minMs) count++;
-      if (phase !== 'down' || t - upAt >= rules.minMs) { phase = 'up'; upAt = t; }
-    } else if (angle <= rules.down && depth >= rules.depth && phase === 'up') phase = 'down';
-    return { count, state: 'ok' };
+      // Пока человек только занимает место, руки тоже гнутся: ждём, чтобы он хоть раз постоял на прямых.
+      if (phase === 'up' && low <= rules.tried && ready) miss++;
+      if (phase !== 'up' || low <= rules.tried) still = t;
+      if (t - still >= rules.readyMs || count) ready = true;
+      if (phase !== 'down' || t - upAt >= rules.minMs) { phase = 'up'; upAt = t; low = 180; }
+    } else if (angle <= rules.down && depth >= rules.depth && phase) {
+      if (phase === 'down' && high >= rules.again) miss++;
+      phase = 'down'; high = 0;
+    } else { low = Math.min(low, angle); high = Math.max(high, angle); }
+    return { count, miss, state: 'ok' };
   };
 }
 
 // Подтягивания, вид сзади: вис на прямых руках → подъём, пока локти не окажутся заметно ниже плеч.
 // Сравниваем плечи с локтями, а не с перекладиной: кисти наверху плохо видны, а высота подъёма в кадре зависит от места телефона.
 function pulls(rules) {
-  let count = 0; let phase = null; let okAt = 0; let hangAt = 0; let hangs = []; const smooth = smoother(rules.smoothMs);
-  const lose = (t, state) => { if (t - okAt > rules.lostMs) { phase = null; hangs = []; smooth.clear(); } return { count, state }; };
+  let count = 0; let miss = 0; let phase = null; let okAt = 0; let hangAt = 0; let peak = 0; let sank = false; let hangs = []; const smooth = smoother(rules.smoothMs);
+  const lose = (t, state) => { if (t - okAt > rules.lostMs) { phase = null; hangs = []; smooth.clear(); } return { count, miss, state }; };
   return (points, width, height, t) => {
     if (!points) return lose(t, 'lost');
     const at = scaled(points, width, height);
@@ -64,14 +72,19 @@ function pulls(rules) {
       elbow(L.sh, L.el, L.wr), elbow(R.sh, R.el, R.wr), Math.abs(L.sh.x - R.sh.x) / Math.max(body, 1)]);
     const base = hangs.length ? { sh: middle(hangs.map((x) => x.sh)), arm: middle(hangs.map((x) => x.arm)) } : null;
     if (left >= rules.up && right >= rules.up && wr < el && el < sh && (!base || sh - el >= base.arm * 0.8)) {
-      if (wide < rules.wide) return { count, state: 'side' };
+      if (wide < rules.wide) return { count, miss, state: 'side' };
       hangs = [...hangs, { sh, arm: sh - el }].slice(-15);
-      phase = 'hang'; hangAt = t;
-    } else if (phase === 'hang' && base) {
+      if (phase === 'hang' && peak >= rules.tried) miss++;
+      phase = 'hang'; hangAt = t; peak = 0; sank = false;
+    } else if (phase && base) {
+      const high = el - sh >= base.arm * rules.top && base.sh - sh >= base.arm * rules.rise;
+      peak = Math.max(peak, (base.sh - sh) / base.arm);
       if (sh > base.sh + base.arm * 0.6) { phase = null; hangs = []; } // спрыгнул
-      else if (el - sh >= base.arm * rules.top && base.sh - sh >= base.arm * rules.rise && t - hangAt >= rules.minMs) { count++; phase = 'top'; }
+      else if (phase === 'hang' && high && t - hangAt >= rules.minMs) { count++; phase = 'top'; } else if (phase === 'top') {
+        if (high && sank) { miss++; sank = false; } else if (el < sh) sank = true;
+      }
     }
-    return { count, state: 'ok' };
+    return { count, miss, state: 'ok' };
   };
 }
 
