@@ -1,12 +1,12 @@
 {
- "name": "Три в неделю",
- "short_name": "Три в неделю",
+ "name": "Спорт",
+ "short_name": "Спорт",
  "lang": "ru",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
- "background_color": "#16181a",
- "theme_color": "#16181a",
+ "background_color": "#d4213d",
+ "theme_color": "#d4213d",
  "icons": [
   {
    "src": "icon-192.png",

@@ -5,7 +5,7 @@ import { board, bar, share, reps, DAYS } from './board.js';
 import { bell, cheer } from './bell.js';
 import { sync, connect, check, makeCode, readCode, Offline } from './sync.js';
 
-const VERSION = '1.15'; // та же, что в sw.js: publish.sh это проверяет
+const VERSION = '1.16'; // та же, что в sw.js: publish.sh это проверяет
 const screen = document.getElementById('screen');
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -324,7 +324,7 @@ async function settle() {
   return over.length > 0;
 }
 const left = (ms) => { const m = Math.max(1, Math.ceil(ms / 60000)); return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
-const call = (kind) => shareText(`Вызываю на ${D.KINDS[kind].toLowerCase()}! Сутки, у кого больше. Принимай в приложении «Три в неделю»`, 'Вызов скопирован');
+const call = (kind) => shareText(`Вызываю на ${D.KINDS[kind].toLowerCase()}! Сутки, у кого больше. Принимай в приложении «Спорт»`, 'Вызов скопирован');
 
 // Ввод подхода: числом или камерой. Один и тот же в битве и в рейтинге.
 function setInput(kind, add) {
