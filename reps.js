@@ -5,10 +5,11 @@ const SIDES = [{ sh: 11, el: 13, wr: 15, hip: 23 }, { sh: 12, el: 14, wr: 16, hi
 const BASE = { tried: 120, again: 115, readyMs: 400, seen: 0.5, lostMs: 1000, smoothMs: 250, minMs: 500 };
 // up и down: угол в локте; depth: насколько плечо ниже локтя, в долях длины плеча (0 = вровень).
 // Отжимания: полные 0…0,3, неполные -0,2 и -0,35. Брусья: полные 0,15…0,45, неполные -0,1 и 0,02.
-export const PUSH = { ...BASE, up: 140, down: 90, depth: -0.1, pose: (sh, wr, hip) => Math.abs(sh.y - hip.y) <= Math.abs(sh.x - hip.x) && wr.y > sh.y };
-export const DIPS = { ...BASE, up: 140, down: 95, depth: 0.08, pose: (sh, wr) => wr.y > sh.y };
+export const PUSH = { ...BASE, up: 140, down: 80, depth: -0.07, pose: (sh, wr, hip) => Math.abs(sh.y - hip.y) <= Math.abs(sh.x - hip.x) && wr.y > sh.y };
+export const DIPS = { ...BASE, up: 140, down: 88, depth: 0.12, pose: (sh, wr) => wr.y > sh.y };
 // top: насколько локти ниже плеч в верхней точке, в длинах плеча. Полные 0,97…1,2, неполное 0,4.
-export const PULL = { ...BASE, up: 140, top: 0.6, rise: 1, tried: 0.7, wide: 0.2, minMs: 300, smoothMs: 450 };
+// holdMs: сколько верх надо удержать. В полных это 0,6 с и дольше, «халтурное» пролетает верх за 0,2 с.
+export const PULL = { ...BASE, up: 140, top: 0.75, holdMs: 300, rise: 1, tried: 0.7, wide: 0.2, minMs: 300, smoothMs: 450 };
 
 const seen = (p) => p?.visibility ?? 0;
 const mid = (a, b) => (a + b) / 2;
@@ -57,7 +58,7 @@ function bends(rules) {
 // Подтягивания, вид сзади: вис на прямых руках → подъём, пока локти не окажутся заметно ниже плеч.
 // Сравниваем плечи с локтями, а не с перекладиной: кисти наверху плохо видны, а высота подъёма в кадре зависит от места телефона.
 function pulls(rules) {
-  let count = 0; let miss = 0; let phase = null; let okAt = 0; let hangAt = 0; let peak = 0; let sank = false; let hangs = []; const smooth = smoother(rules.smoothMs);
+  let count = 0; let miss = 0; let phase = null; let okAt = 0; let hangAt = 0; let peak = 0; let sank = false; let highAt = 0; let hangs = []; const smooth = smoother(rules.smoothMs);
   const lose = (t, state) => { if (t - okAt > rules.lostMs) { phase = null; hangs = []; smooth.clear(); } return { count, miss, state }; };
   return (points, width, height, t) => {
     if (!points) return lose(t, 'lost');
@@ -75,12 +76,13 @@ function pulls(rules) {
       if (wide < rules.wide) return { count, miss, state: 'side' };
       hangs = [...hangs, { sh, arm: sh - el }].slice(-15);
       if (phase === 'hang' && peak >= rules.tried) miss++;
-      phase = 'hang'; hangAt = t; peak = 0; sank = false;
+      phase = 'hang'; hangAt = t; peak = 0; sank = false; highAt = t;
     } else if (phase && base) {
       const high = el - sh >= base.arm * rules.top && base.sh - sh >= base.arm * rules.rise;
+      if (!high) highAt = t;
       peak = Math.max(peak, (base.sh - sh) / base.arm);
       if (sh > base.sh + base.arm * 0.6) { phase = null; hangs = []; } // спрыгнул
-      else if (phase === 'hang' && high && t - hangAt >= rules.minMs) { count++; phase = 'top'; } else if (phase === 'top') {
+      else if (phase === 'hang' && high && t - highAt >= rules.holdMs && t - hangAt >= rules.minMs) { count++; phase = 'top'; } else if (phase === 'top') {
         if (high && sank) { miss++; sank = false; } else if (el < sh) sank = true;
       }
     }

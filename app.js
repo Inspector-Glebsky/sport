@@ -1,9 +1,10 @@
 import * as L from './logic.js';
 import * as db from './db.js';
 import * as D from './duels.js';
+import { board, bar, share, reps, DAYS } from './board.js';
 import { sync, connect, check, makeCode, readCode, Offline } from './sync.js';
 
-const VERSION = '1.12'; // та же, что в sw.js: publish.sh это проверяет
+const VERSION = '1.14'; // та же, что в sw.js: publish.sh это проверяет
 const screen = document.getElementById('screen');
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -85,96 +86,134 @@ async function home() {
   const friend = await db.meta('friend');
   const me = L.summary(mine, today);
   const him = friend && L.summary(friend.entries, today);
-  const dates = new Set(L.activeDates(mine, today));
-  const mon = L.weekStart(today);
+  const has = L.activeDates(mine, today).includes(today);
   const done = me.week >= L.RULES.weekMax;
   const myName = (await db.meta('name')) || 'Я';
-  const col = (name, s) => h('div', {}, h('b', {}, s ? String(s.year) : '–'), h('span', {}, name));
   return [
-    h('section', { className: 'card' },
-      h('div', { className: 'score' }, col(myName, me), col(friend?.name || 'Друг', him)),
-      today < L.RULES.start && h('p', { className: 'dim', style: 'text-align:center' }, 'Старт 1 января'),
-      await syncProblem()),
-    h('section', { className: 'card' },
-      h('h1', {}, done ? 'Неделя закрыта ✓' : `На этой неделе ${me.week} из ${L.RULES.weekMax}`),
-      h('div', { className: 'week' }, WD.map((w, i) => {
-        const d = L.addDays(mon, i);
-        return h('div', { className: `${dates.has(d) ? 'on' : ''} ${d === today ? 'now' : ''}` }, w,
-          h('i', {}, dates.has(d) ? '✓' : String(Number(d.slice(8)))));
-      }))),
+    board('home', { a: me.year, b: him ? him.year : null, names: [myName, friend?.name || 'Друг'], soft: DAYS, flood: true }),
+    today < L.RULES.start && h('p', { className: 'dim' }, 'Старт 1 января'),
+    await syncProblem(),
+    h('h1', {}, done ? 'Неделя закрыта' : `На этой неделе ${me.week} из ${L.RULES.weekMax}`),
+    h('div', { className: 'lamps' }, Array.from({ length: L.RULES.weekMax }, (_, i) => h('i', { className: i < me.week ? 'on' : '' }))),
     ...(await battles()).filter((b) => b.state === 'incoming').map((b) => h('button', { onclick: () => { location.hash = '#duels'; } }, `Вызов: ${D.KINDS[b.kind].toLowerCase()}`)),
-    h('button', { className: dates.has(today) ? '' : 'main', onclick: () => { location.hash = `#day/${today}`; } },
-      dates.has(today) ? 'Изменить сегодняшнюю тренировку' : 'Отметить тренировку'),
+    h('button', { className: has || done ? '' : 'main', onclick: () => { location.hash = `#day/${today}`; } },
+      has ? 'Изменить сегодняшнюю тренировку' : 'Отметить тренировку'),
     await feed(mine, friend, myName),
   ];
 }
 
-// Месяцы от текущего к январю: свежее сверху, будущие не показываем.
-function calendar(entries, year, today, open, tally) {
-  const active = new Set(L.activeDates(entries, today));
-  const counted = new Set(L.countedDates(entries, year, today));
-  return h('div', { className: 'months' }, MONTHS.map((name, m) => {
-    if (m > 0 && `${year}-${String(m + 1).padStart(2, '0')}` > today.slice(0, 7)) return null;
-    const first = `${year}-${String(m + 1).padStart(2, '0')}-01`;
-    const len = new Date(Date.UTC(year, m + 1, 0)).getUTCDate();
-    return h('div', { id: `m${m}` }, h('div', { className: 'month' }, h('h2', {}, name), tally(first.slice(0, 7))), h('div', { className: 'days' },
-      Array.from({ length: L.weekday(first) }, () => h('span', { style: 'background:none' })),
-      Array.from({ length: len }, (_, i) => {
-        const d = L.addDays(first, i);
-        if (!active.has(d)) return h('span', {}, String(i + 1));
-        return h('button', { className: counted.has(d) ? 'on' : 'extra', 'aria-label': nice(d), onclick: () => open(d) }, String(i + 1));
-      })));
-  }).filter(Boolean).reverse());
+// ---- Отчёт: календарь за месяц или год и обзор ----
+const monthKey = (year, m) => `${year}-${String(m + 1).padStart(2, '0')}`;
+const short = (d) => new Date(`${d}T12:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+const period = (a, b) => (a.slice(0, 7) === b.slice(0, 7) ? `${a === b ? '' : `${Number(a.slice(8))}–`}${short(b)}` : `${short(a)} – ${short(b)}`);
+
+// Обзор: как граница двигалась неделя за неделей. Под мышью или пальцем — даты и счёт на конец недели.
+function stream(weeks, year) {
+  const first = `${year}-01-01`, pad = L.weekday(first), last = `${year}-12-31`;
+  const day = (d) => Math.round((Date.parse(d) - Date.parse(first)) / D.DAY) + pad;
+  const total = Math.floor(day(last) / 7) + 1;
+  // Высота недели такая, чтобы год и кнопка под ним помещались на экран без прокрутки: палец на реке занят.
+  const H = Math.max(6.5, Math.min(9, (innerHeight - 270) / total * 390 / Math.min(innerWidth, 520))), end = weeks.length * H;
+  const raw = [[195, 0], ...weeks.map((w, i) => [share(w.me, w.him, DAYS) * 3.9, (i + 1) * H])];
+  const mid = raw.map(([x, y], i) => (i && i < weeks.length ? [(raw[i - 1][0] + x * 2 + raw[i + 1][0]) / 4, y] : [x, y]));
+  const line = (dx) => mid.map(([x, y], i) => (i ? `C${mid[i - 1][0] + dx} ${y - H / 2} ${x + dx} ${y - H / 2} ${x + dx} ${y}` : `${x + dx} ${y}`)).join('');
+  const names = MONTHS.map((m, i) => {
+    const y = day(`${monthKey(year, i)}-01`) / 7 * H + 21;
+    return y > end - 2 && y - 16 < end ? '' : `<text x="16" y="${y}" class="${y < end ? 'past' : ''}">${m}</text>`;
+  }).join('');
+  const row = h('div', { className: 'row', hidden: true }), tip = h('div', { className: 'tip', hidden: true });
+  const box = h('div', { className: 'stream' }, row, tip);
+  // Поле друга начинается у границы, а не лежит под моим: так у краёв нет полос чужого цвета.
+  box.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 390 ${total * H}" role="img" aria-label="Как менялся перевес по неделям">${end ? `<path class="b" d="M390 0L${line(-1)}L390 ${end}Z"/><path class="a" d="M0 0L${line(0)}L0 ${end}Z"/>` : ''}${names}</svg>`);
+  const hide = () => { row.hidden = tip.hidden = true; };
+  let shown = -1;
+  const show = (cx, cy, touch) => {
+    const r = box.getBoundingClientRect(), step = r.height / total, y = cy - r.top;
+    // Палец легко соскальзывает ниже последней недели: тогда держим её, а мышь за краем прячет подсказку.
+    const at = Math.floor(y / step), i = touch ? Math.max(0, Math.min(weeks.length - 1, at)) : at, w = weeks[i];
+    if (!w) { hide(); return; }
+    row.hidden = tip.hidden = false;
+    row.style.top = `${i * step - 2}px`; row.style.height = `${step + 4}px`;
+    tip.replaceChildren(period(w.from, w.to), h('b', {}, `${w.me} : ${w.him}`));
+    // Палец закрывает то, что под ним, поэтому подсказка выше; у верхнего края уходит вниз.
+    const far = touch ? 44 : 16, line = touch ? Math.min(y, (i + 1) * step) : y;
+    const x = Math.min(Math.max(8, cx - r.left + (touch ? -tip.offsetWidth / 2 : far)), r.width - tip.offsetWidth - 8);
+    tip.style.transform = `translate(${x}px,${line - far - tip.offsetHeight < -60 ? line + far : line - far - tip.offsetHeight}px)`;
+    if (touch && shown !== i && shown >= 0) navigator.vibrate?.(6); // лёгкий щелчок на каждой неделе, где телефон умеет
+    shown = i;
+  };
+  const point = (e) => show(e.clientX, e.clientY, e.pointerType !== 'mouse');
+  box.addEventListener('pointerdown', point); box.addEventListener('pointermove', point);
+  box.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
+  // Иначе быстрый взмах по реке браузер считает прокруткой и глотает следующее нажатие.
+  box.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  // Сразу показываем последнюю неделю: видно, что по реке можно вести пальцем.
+  if (weeks.length) requestAnimationFrame(() => { if (!box.isConnected) return; const r = box.getBoundingClientRect(); show(r.left + mid.at(-1)[0] / 390 * r.width, r.top + (weeks.length - .5) * r.height / total, true); });
+  return box;
 }
 
-// Весь год на одном экране. Нажатие на месяц открывает его крупно.
-function overview(entries, year, today, open) {
-  const active = new Set(L.activeDates(entries, today));
-  const counted = new Set(L.countedDates(entries, year, today));
-  return h('div', { className: 'all' }, MONTHS.map((name, m) => {
-    const first = `${year}-${String(m + 1).padStart(2, '0')}-01`;
-    const len = new Date(Date.UTC(year, m + 1, 0)).getUTCDate();
-    return h('button', { onclick: () => open(m) }, name, h('span', { className: 'grid' },
-      Array.from({ length: L.weekday(first) }, () => h('i', { className: 'none' })),
-      Array.from({ length: len }, (_, i) => {
-        const d = L.addDays(first, i);
-        return h('i', { className: `${counted.has(d) ? 'on' : active.has(d) ? 'extra' : ''} ${d === today ? 'now' : ''}` });
-      })));
-  }));
-}
-
-let jump = null; // месяц, к которому прокрутить после обзора
-async function yearView(arg, view) {
+let calendarHash = '#report'; // откуда открыли обзор
+async function report(arg) {
   const today = L.localToday();
   const friend = await db.meta('friend');
-  const who = arg === 'friend' && friend ? 'friend' : 'me';
-  const all = view === 'all';
-  const entries = who === 'me' ? await db.entries() : friend.entries;
-  const year = Math.max(Number(today.slice(0, 4)), 2027);
-  const mine = L.countedDates(await db.entries(), year, today);
-  const his = friend && L.countedDates(friend.entries, year, today);
-  const count = (days, prefix) => days.filter((d) => d.startsWith(prefix)).length;
-  const tally = (prefix) => h('span', { className: 'tally' }, 'я ', h('b', {}, String(count(mine, prefix))), his && ` · ${friend.name || 'друг'} `, his && h('b', {}, String(count(his, prefix))));
-  const early = L.activeDates(entries, today).filter((d) => d < L.RULES.start);
-  const open = (d) => { location.hash = who === 'me' ? `#day/${d}` : `#friend/${d}`; };
+  const mine = await db.entries(), his = friend?.entries ?? [];
+  const year = Math.max(Number(today.slice(0, 4)), Number(L.RULES.start.slice(0, 4)));
+  const A = L.countedDates(mine, year, today), B = L.countedDates(his, year, today);
+  const tally = (prefix) => { const n = (l) => String(l.filter((d) => d.startsWith(prefix)).length); return h('span', { className: 'tally' }, h('b', {}, n(A)), friend && [' : ', h('b', {}, n(B))]); };
+  const go = (hash) => () => { location.hash = hash; };
+  if (arg === 'river' && friend) {
+    return [h('div', { className: 'month' }, h('h1', {}, 'Обзор'), tally(`${year}-`)), stream(L.yearWeeks(mine, his, year, today), year), h('button', { onclick: go(calendarHash) }, 'Календарь')];
+  }
+  // По аргументу, а не по адресу: пока грузились записи, адрес мог уже смениться на обзор.
+  calendarHash = arg && arg !== 'river' ? `#report/${arg}` : '#report';
+
+  const sets = { m: new Set(A), mx: new Set(L.activeDates(mine, today)), h: new Set(B), hx: new Set(L.activeDates(his, today)) };
+  const cls = (d) => `d ${sets.m.has(d) ? 'm' : sets.mx.has(d) ? 'mx' : ''} ${sets.h.has(d) ? 'h' : sets.hx.has(d) ? 'hx' : ''} ${d === today ? 'now' : ''}`;
+  const daysOf = (key) => { const first = `${key}-01`, out = []; for (let d = first; d.startsWith(key); d = L.addDays(d, 1)) out.push(d); return [Array.from({ length: L.weekday(first) }, () => null), out].flat(); };
+  const open = (d) => (sets.hx.has(d) ? `#date/${d}` : `#day/${d}`);
+  const who = (d) => [sets.mx.has(d) && 'я', sets.hx.has(d) && (friend.name || 'друг')].filter(Boolean).join(' и ');
+
+  const now = today < L.RULES.start ? 0 : Number(today.slice(5, 7)) - 1;
+  const one = arg !== 'year';
+  const m = /^\d{4}-\d{2}$/.test(arg ?? '') ? Math.min(now, Math.max(0, Number(arg.slice(5)) - 1)) : now;
+  const early = [...L.activeDates(mine, today).map((d) => [d, `#day/${d}`, nice(d)]), ...L.activeDates(his, today).map((d) => [d, `#friend/${d}`, `${nice(d)}, ${friend?.name || 'друг'}`])]
+    .filter(([d]) => d < L.RULES.start).sort((x, y) => x[0].localeCompare(y[0]));
   return [
-    h('div', { className: 'month' }, h('h1', {}, `${year} год`), tally(`${year}-`)),
-    friend && h('div', { className: 'two' },
-      h('button', { 'aria-pressed': String(who === 'me'), onclick: () => { location.hash = all ? '#year/me/all' : '#year'; } }, 'Я'),
-      h('button', { 'aria-pressed': String(who === 'friend'), onclick: () => { location.hash = all ? '#year/friend/all' : '#year/friend'; } }, friend.name || 'Друг')),
-    h('button', { onclick: () => { location.hash = all ? `#year/${who}` : `#year/${who}/all`; } }, all ? 'По месяцам' : 'Весь год'),
-    h('section', { className: `card ${who === 'friend' ? 'him' : ''}` }, all
-      ? overview(entries, year, today, (m) => { jump = m; location.hash = `#year/${who}`; }) : calendar(entries, year, today, open, tally)),
-    !all && early.length > 0 && h('section', { className: 'card' }, h('h2', {}, 'До начала счёта'),
-      early.map((d) => h('button', { onclick: () => open(d) }, nice(d)))),
+    h('div', { className: 'kinds', role: 'group', 'aria-label': 'Период' },
+      h('button', { 'aria-pressed': String(one), onclick: go('#report') }, 'Месяц'), h('button', { 'aria-pressed': String(!one), onclick: go('#report/year') }, 'Год')),
+    one ? h('div', { className: 'step' },
+      h('button', { 'aria-label': 'Предыдущий месяц', disabled: m === 0, onclick: go(`#report/${monthKey(year, m - 1)}`) }, '‹'), h('h1', {}, MONTHS[m]),
+      h('button', { 'aria-label': 'Следующий месяц', disabled: m >= now, onclick: go(`#report/${monthKey(year, m + 1)}`) }, '›'), tally(monthKey(year, m)))
+      : h('div', { className: 'month' }, h('h1', {}, `${year} год`), tally(`${year}-`)),
+    one ? h('div', { className: 'days' }, WD.map((w) => h('span', {}, w)), daysOf(monthKey(year, m)).map((d) => {
+      if (!d) return h('i', { className: 'd none' });
+      const n = h('span', {}, String(Number(d.slice(8))));
+      return who(d) ? h('button', { className: cls(d), 'aria-label': `${nice(d)}: ${who(d)}`, onclick: go(open(d)) }, n) : h('div', { className: cls(d) }, n);
+    }))
+      : h('div', { className: 'year' }, MONTHS.map((name, i) => h('button', { onclick: go(`#report/${monthKey(year, Math.min(i, now))}`) }, name,
+        h('span', { className: 'grid' }, daysOf(monthKey(year, i)).map((d) => h('i', { className: d ? cls(d) : 'd none' })))))),
+    friend && h('button', { onclick: go('#report/river') }, 'Обзор'),
+    early.length > 0 && (!one || today < L.RULES.start) && h('section', { className: 'card' }, h('h2', {}, 'До начала счёта'), early.map(([, hash, text]) => h('button', { onclick: go(hash) }, text))),
   ];
 }
 
+// День из отчёта: тренировка друга и, если есть, моя.
+async function dateView(date) {
+  const e = (await db.entries()).find((x) => x.date === date && !x.deleted);
+  const his = await friendDay(date);
+  if (!e) return his;
+  const img = await db.photo(date);
+  const name = (t, k) => h('h2', { className: k }, t);
+  return [his[0], h('section', { className: 'card' }, name((await db.meta('name')) || 'Я'), img && h('img', { className: 'photo', src: img, alt: 'Моё фото' }), e.note && h('p', {}, e.note),
+    h('button', { onclick: () => { location.hash = `#day/${date}`; } }, 'Изменить')), his[1]];
+}
+
 async function friendDay(date) {
-  const e = (await db.meta('friend'))?.entries.find((x) => x.date === date && !x.deleted);
+  const friend = await db.meta('friend');
+  const e = friend?.entries.find((x) => x.date === date && !x.deleted);
   if (!e) return [h('h1', {}, 'Записи нет')];
   const img = await db.photo(date, 'friend');
-  return [h('h1', {}, nice(date)), h('section', { className: 'card' },
+  return [h('h1', {}, nice(date)), h('section', { className: 'card' }, h('h2', {}, friend.name || 'Друг'),
     img ? h('img', { className: 'photo', src: img, alt: 'Фото друга' }) : h('p', { className: 'dim' }, 'Фото нет'),
     e.note && h('p', {}, e.note))];
 }
@@ -294,8 +333,8 @@ async function ratingCard(list, friend, my, his) {
       const open = ratingKind === r.kind;
       const today = mine.filter((x) => x.kind === r.kind && !x.deleted && new Date(x.at).toDateString() === new Date().toDateString());
       return [
-        h('button', { className: 'month', 'aria-expanded': String(open), onclick: guard(async () => { ratingKind = open ? null : r.kind; await render(true); }) },
-          h('span', {}, D.KINDS[r.kind]), h('span', { className: 'tally' }, h('b', {}, String(r.my)), friend && [' : ', h('b', {}, String(r.his))])),
+        h('button', { 'aria-expanded': String(open), 'aria-label': `${D.KINDS[r.kind]}: ${r.my}${friend ? ` и ${r.his}` : ''}`, onclick: guard(async () => { ratingKind = open ? null : r.kind; await render(true); }) },
+          D.KINDS[r.kind], bar(r.kind, r.my, friend ? r.his : null)),
         open && h('div', { className: 'in' }, setInput(r.kind, async (n, clear) => { clear(); await change(() => db.addReps(r.kind, n)); }),
           today.length > 0 && h('div', { className: 'chips' }, today.map((s) => h('button', { onclick: guard(async () => {
             if (await ask(`Убрать подход ${s.n}?`, 'Убрать')) await change(() => db.removeReps(s.at));
@@ -313,9 +352,12 @@ async function duelsView() {
   const his = friend.name || 'Друг';
   const change = (b, fn) => guard(async () => { await db.putDuel(b.id, (d) => ({ kind: b.kind, ...fn(d) })); await render(true); autoSync(true); });
   const head = (b, note) => h('div', { className: 'month' }, h('h2', {}, D.KINDS[b.kind]), h('span', { className: 'tally' }, note));
-  const score = (b) => h('div', { className: 'score small' }, h('div', {}, h('b', {}, String(b.my)), h('span', {}, my)), h('div', {}, h('b', {}, String(b.his)), h('span', {}, his)));
+  const score = (b) => board(`duel-${b.id}`, { a: b.my, b: b.his, names: [my, his], soft: reps(b.my, b.his), small: true, flood: true });
 
   const live = list.filter((b) => ['incoming', 'outgoing', 'active', 'waiting'].includes(b.state));
+  // Идущие битвы первыми: их табло встаёт в самый верх экрана.
+  const playing = (b) => ['active', 'waiting'].includes(b.state);
+  live.sort((x, y) => playing(y) - playing(x));
   const cards = live.map((b) => {
     if (b.state === 'incoming') {
       return h('section', { className: 'card' }, head(b, `вызов: ${his}`), h('div', { className: 'two' },
@@ -327,8 +369,8 @@ async function duelsView() {
         h('button', { className: 'bad', onclick: change(b, () => ({ cancelled: true })) }, 'Отменить'),
         h('button', { onclick: guard(() => call(b.kind)) }, 'Напомнить')));
     }
-    if (b.state === 'waiting') return h('section', { className: 'card' }, head(b, 'ждём итог'), score(b));
-    return h('section', { className: 'card' }, head(b, `ещё ${left(b.endAt - Date.now())}`), score(b),
+    if (b.state === 'waiting') return h('section', { className: 'card' }, score(b), head(b, 'ждём итог'));
+    return h('section', { className: 'card' }, score(b), head(b, `ещё ${left(b.endAt - Date.now())}`),
       setInput(b.kind, async (n, clear) => {
         if (Date.now() >= b.endAt) { await render(); throw new Error('Битва окончена'); }
         clear();
@@ -344,7 +386,7 @@ async function duelsView() {
   const past = list.filter((b) => b.state === 'done' || b.state === 'declined').slice(0, 5);
   const cups = D.trophies(list);
   return [
-    h('h1', {}, 'Битвы'), ...cards, await ratingCard(list, friend, my, his),
+    !(live[0] && playing(live[0])) && h('h1', {}, 'Битвы'), ...cards, await ratingCard(list, friend, my, his),
     free.length > 0 && h('section', { className: 'card' }, h('h2', {}, 'Позвать'), free.map((kind) => h('button', { onclick: guard(async () => {
       await db.putDuel(`${Date.now()}-${cfg.role}`, () => ({ kind }));
       autoSync(true); await render(true); await call(kind);
@@ -384,7 +426,7 @@ async function syncLine() {
 
 // На главном экране синхронизация напоминает о себе, только если сломалась.
 async function syncProblem() {
-  return (await db.meta('sync')) && (await db.meta('syncState'))?.error ? h('p', { className: 'dim', style: 'text-align:center' }, await syncLine()) : null;
+  return (await db.meta('sync')) && (await db.meta('syncState'))?.error ? h('p', { className: 'dim' }, await syncLine()) : null;
 }
 
 // Сама, без кнопок: при открытии (не чаще раза в минуту) и после каждого изменения.
@@ -397,7 +439,7 @@ async function autoSync(force = false, pause = 60000) {
     if (await settle()) await sync();
   } catch (e) { if (!(e instanceof Offline)) { console.error(e); toast(e.message); } }
   // Открытую форму не трогаем, чтобы не стереть введённое.
-  if (['', 'home', 'year', 'duels'].includes(location.hash.slice(1).split('/')[0])) render(true);
+  if (['', 'home', 'report', 'duels'].includes(location.hash.slice(1).split('/')[0])) render(true);
 }
 
 const field = (label, props) => { const i = h('input', { autocomplete: 'off', autocapitalize: 'off', spellcheck: false, ...props }); return [h('label', { className: 'f' }, label, i), i]; };
@@ -447,10 +489,10 @@ async function more() {
   return [
     h('h1', {}, 'Данные'),
     h('section', { className: 'card' }, h('label', { className: 'f' }, 'Моё имя', name)),
-    h('section', { className: 'card' }, h('div', { className: 'themes', role: 'group', 'aria-label': 'Тема' }, Object.entries(THEMES).map(([k, t]) =>
-      h('button', { 'aria-pressed': String(document.documentElement.dataset.theme === k), onclick: (e) => {
+    h('section', { className: 'card' }, h('div', { className: 'themes', role: 'group', 'aria-label': 'Цвета' }, Object.entries(THEMES).map(([k, t]) =>
+      h('button', { 'aria-label': t, 'aria-pressed': String(document.documentElement.dataset.theme === k), onclick: (e) => {
         setTheme(k); [...e.currentTarget.parentNode.children].forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
-      } }, h('i', { 'data-theme': k }), t)))),
+      } }, h('i', { 'data-theme': k }))))),
     await syncCard(),
     h('section', { className: 'card' }, h('details', {}, h('summary', {}, synced ? 'Копия и отключение' : 'Копия'), h('div', { className: 'in' },
       h('button', { onclick: guard(() => exportFile(true)) }, 'Сохранить всё с фото'),
@@ -467,7 +509,7 @@ async function more() {
   ];
 }
 
-const routes = { home, duels: duelsView, year: yearView, more, day, friend: friendDay };
+const routes = { home, duels: duelsView, report, more, day, date: dateView, friend: friendDay };
 let run = 0;
 async function render(quiet) {
   const [name, ...args] = location.hash.slice(1).split('/');
@@ -481,8 +523,7 @@ async function render(quiet) {
     screen.replaceChildren(...nodes.filter(Boolean));
   } catch (e) { console.error(e); screen.replaceChildren(h('p', {}, 'Не удалось открыть данные. Перезапусти приложение.')); }
   if (quiet !== true) scrollTo(0, 0);
-  if (jump !== null) { document.getElementById(`m${jump}`)?.scrollIntoView(); jump = null; }
-  const tab = { day: 'home', friend: 'year' }[key] ?? key;
+  const tab = { day: 'home', date: 'report', friend: 'report' }[key] ?? key;
   document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === `#${tab}`));
   const wait = (await battles()).some((b) => ['incoming', 'active'].includes(b.state));
   document.querySelector('nav a[href="#duels"]').classList.toggle('dot', wait);

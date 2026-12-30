@@ -58,6 +58,17 @@ export function summary(entries, today, rules = RULES) {
   };
 }
 
+// Счёт года на конец каждой недели, от первой до текущей: по нему рисуется обзор.
+export function yearWeeks(mine, his, year, today, rules = RULES) {
+  const A = countedDates(mine, year, today, rules), B = countedDates(his, year, today, rules);
+  const first = `${year}-01-01`, end = `${year}-12-31`, out = [];
+  for (let d = weekStart(first); today >= first && d <= today && d <= end; d = addDays(d, 7)) {
+    const from = d < first ? first : d, to = addDays(d, 6) > end ? end : addDays(d, 6);
+    out.push({ from, to, me: A.filter((x) => x <= to).length, him: B.filter((x) => x <= to).length });
+  }
+  return out;
+}
+
 // null — вносить можно, иначе текст причины.
 export function dateProblem(date, today, rules = RULES) {
   if (!isDate(date)) return 'Укажи дату';
