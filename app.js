@@ -3,7 +3,7 @@ import * as db from './db.js';
 import * as D from './duels.js';
 import { sync, connect, check, makeCode, readCode, Offline } from './sync.js';
 
-const VERSION = 'v9'; // та же, что в sw.js: publish.sh это проверяет
+const VERSION = 'v10'; // та же, что в sw.js: publish.sh это проверяет
 const screen = document.getElementById('screen');
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -295,6 +295,14 @@ async function duelsView() {
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
     return h('section', { className: 'card' }, head(b, `ещё ${left(b.endAt - Date.now())}`), score(b),
       h('div', { className: 'two add' }, input, h('button', { className: 'main', onclick: add }, 'Добавить')),
+      b.kind === 'push' && h('button', { onclick: guard(async (e) => {
+        const btn = e.currentTarget; btn.disabled = true;
+        try {
+          const { countReps } = await import('./camera.js');
+          const n = await countReps(h);
+          if (n) { input.value = String(n); input.focus(); }
+        } finally { btn.disabled = false; }
+      }) }, 'Камера'),
       b.sets.length > 0 && h('div', { className: 'chips' }, b.sets.map((s) => h('button', { onclick: guard(async () => {
         if (!(await ask(`Убрать подход ${s.n}?`, 'Убрать'))) return;
         await change(b, (d) => { const i = d.sets.findIndex((x) => x.at === s.at && x.n === s.n); return { sets: d.sets.filter((_, k) => k !== i) }; })();
@@ -434,7 +442,7 @@ async function render(quiet) {
   const [name, ...args] = location.hash.slice(1).split('/');
   const key = routes[name] ? name : 'home';
   // Обновление само по себе не должно стирать то, что сейчас вводят.
-  if (quiet === true && screen.contains(document.activeElement) && document.activeElement.value) return;
+  if (quiet === true && (document.querySelector('dialog[open]') || (screen.contains(document.activeElement) && document.activeElement.value))) return;
   const id = ++run;
   try {
     const nodes = await routes[key](...args);
