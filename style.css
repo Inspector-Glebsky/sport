@@ -25,7 +25,7 @@
 * { box-sizing: border-box; margin: 0; }
 /* Чтобы вело себя как приложение: без обновления при потягивании, выделения текста и подсветки нажатий. */
 html, body { overscroll-behavior: none; touch-action: pan-x pan-y; }
-body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-user-drag: none; -webkit-tap-highlight-color: transparent; }
 input, textarea { user-select: text; -webkit-user-select: text; }
 body { background: var(--bg); color: var(--ink); font: 600 22px/1.3 Tablo, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
 main { max-width: 520px; margin: auto; padding: calc(22px + env(safe-area-inset-top)) 16px calc(92px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
@@ -75,6 +75,7 @@ textarea { resize: none; overflow: hidden; display: block; }
 .post img, .post i { width: 84px; height: 84px; border-radius: 4px; object-fit: cover; background: var(--line); display: block; }
 .post span { display: grid; min-width: 0; overflow-wrap: anywhere; } .post b { color: var(--me); font-weight: 900; font-size: 24px; } .post.his b { color: var(--him); }
 .post em { font-style: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+img { -webkit-user-drag: none; }
 img.photo { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 4px; background: var(--line); }
 .month { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .tally { font-variant-numeric: tabular-nums; color: var(--dim); overflow-wrap: anywhere; text-align: right; }
@@ -99,10 +100,16 @@ img.photo { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 4
 .stream .row { position: absolute; left: 0; right: 0; pointer-events: none; border-block: 2px solid var(--ink); background: color-mix(in srgb, var(--on) 35%, transparent); }
 .stream .tip { position: absolute; left: 0; top: 0; pointer-events: none; background: var(--ink); color: var(--bg); border-radius: 4px; padding: 6px 12px 8px; text-align: center; white-space: nowrap; font-size: 20px; line-height: 1.15; } .tip b { display: block; font-size: 32px; line-height: 1; font-weight: 900; } .stream [hidden] { display: none; }
 
-nav { position: fixed; z-index: 1; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-nav a { padding: 15px 0 16px; text-align: center; color: var(--dim); text-decoration: none; } nav a.on { color: var(--ink); box-shadow: inset 0 3px var(--me); }
+/* Внизу только текущий раздел. Остальные выезжают из-под него вверх, ближе к пальцу — «Счёт». */
+nav { position: fixed; z-index: 1; inset: auto 0 0; }
+#tab { position: relative; display: flex; justify-content: space-between; align-items: center; height: calc(62px + env(safe-area-inset-bottom)); padding: 0 18px env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--bg); font-size: 28px; line-height: 1; font-weight: 900; text-align: left; touch-action: none; }
+#tab:focus-visible, #tabs button:focus-visible { outline-offset: -4px; }
+#tab svg { width: 24px; height: 24px; transition: transform .2s; } .open #tab svg { transform: rotate(180deg); }
+#tabs { position: absolute; inset: auto 0 100%; display: flex; flex-direction: column-reverse; background: var(--bg); touch-action: none; visibility: hidden; transform: translateY(100%); transition: transform .24s cubic-bezier(.25, .95, .3, 1), visibility 0s .24s; } .open #tabs { visibility: visible; transform: none; transition-delay: 0s; }
+#tabs button { height: 60px; padding: 0 18px 3px; border: 0; border-top: 1px solid var(--line); border-radius: 0; text-align: left; font-size: 28px; line-height: 1; font-weight: 900; } #tabs button.on { display: none; } #tabs button.hot { background: var(--ink); color: var(--bg); }
+#shade { position: fixed; z-index: 1; inset: 0; background: #000a; opacity: 0; pointer-events: none; touch-action: none; transition: opacity .2s; } #shade.on { opacity: 1; pointer-events: auto; }
 nav small { position: absolute; right: 8px; bottom: calc(1px + env(safe-area-inset-bottom)); font-size: 14px; line-height: 14px; color: var(--dim); pointer-events: none; }
-nav a.dot::after { content: ''; display: inline-block; width: 9px; height: 9px; margin-left: 5px; border-radius: 50%; background: var(--me); vertical-align: 6px; }
+#tabs .dot::after { content: ''; display: inline-block; width: 9px; height: 9px; margin-left: 5px; border-radius: 50%; background: var(--me); vertical-align: 6px; }
 #toast { position: fixed; z-index: 2; left: 16px; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); max-width: 488px; margin: auto; background: var(--ink); color: var(--bg); padding: 12px 16px; border-radius: 4px; visibility: hidden; }
 #toast.show { visibility: visible; }
 summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }

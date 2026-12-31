@@ -6,7 +6,7 @@ import { bell, victory } from './bell.js';
 import { diaryScreens } from './diary-view.js';
 import { sync, connect, check, makeCode, readCode, Offline } from './sync.js';
 
-const VERSION = '1.18'; // та же, что в sw.js: publish.sh это проверяет
+const VERSION = '1.19'; // та же, что в sw.js: publish.sh это проверяет
 const screen = document.getElementById('screen');
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -275,7 +275,7 @@ async function day(date) {
   // Поле само растёт под текст.
   const grow = () => { note.style.height = 'auto'; note.style.height = `${note.scrollHeight + 2}px`; };
   note.addEventListener('input', grow);
-  requestAnimationFrame(grow);
+  note.grow = grow; // высоту меряет draw, когда поле уже на экране
 
   // Выбор дня: только недели, в которых ещё можно что-то внести. День с записью открывает её.
   const free = L.openDays(today);
@@ -397,6 +397,10 @@ async function duelsView() {
   // Идущие битвы первыми: их табло встаёт в самый верх экрана.
   const playing = (b) => ['active', 'waiting'].includes(b.state);
   live.sort((x, y) => playing(y) - playing(x));
+  const won = D.wins(list);
+  const win = await freshWin(list, true);
+  if (win) victory(win.kind, win.my);
+  // Табло одно на все перерисовки. Ниже нельзя ждать: старый экран остался бы без табло, и прокрутка прыгнула бы.
   const cards = live.map((b) => {
     if (b.state === 'incoming') {
       return h('section', { className: 'card' }, head(b, `вызов: ${his}`), h('div', { className: 'two' },
@@ -425,9 +429,6 @@ async function duelsView() {
     await db.putDuel(`${Date.now()}-${cfg.role}`, () => ({ kind }));
     autoSync(true); await render(true); await call(kind);
   }) }, 'Позвать');
-  const won = D.wins(list);
-  const win = await freshWin(list, true);
-  if (win) victory(win.kind, win.my);
   const past = list.filter((b) => b.state === 'done' || b.state === 'declined').slice(0, 5);
   return [
     !(live[0] && playing(live[0])) && h('h1', {}, 'Битвы'), ...cards,
@@ -546,32 +547,78 @@ async function more() {
 
 const diary = diaryScreens({ h, ask, guard, render: (q) => render(q), autoSync, period, nice, MONTHS });
 const routes = { home, duels: duelsView, diary: diary.diary, report, more, day, date: dateView, friend: friendDay };
-let run = 0;
+// Перерисовки идут по очереди: табло одно, и начатая вторая забрала бы его у первой. Лишние в очереди пропускаются.
+let run = 0, turn = Promise.resolve(), toTop = false, seenY = 0;
+addEventListener('scroll', () => { seenY = scrollY; }, { passive: true });
 async function render(quiet) {
+  const id = ++run, name = location.hash.slice(1).split('/')[0];
+  trace(routes[name] ? name : 'home'); // сразу: до отрисовки очередь может и не дойти
+  if (quiet !== true) toTop = true;
+  const mine = turn.then(() => draw(id));
+  turn = mine.catch(() => {});
+  await mine;
+  if (id !== run) await turn;
+}
+async function draw(id) {
+  if (id !== run) return;
   const [name, ...args] = location.hash.slice(1).split('/');
   const key = routes[name] ? name : 'home';
   // Обновление само по себе не должно стирать то, что сейчас вводят.
-  if (quiet === true && (document.querySelector('dialog[open]') || (screen.contains(document.activeElement) && document.activeElement.value))) return;
-  const id = ++run;
-  trace(key);
+  if (!toTop && (document.querySelector('dialog[open]') || (screen.contains(document.activeElement) && document.activeElement.value))) return;
+  const from = location.hash;
   try {
-    const nodes = await routes[key](...args);
-    if (id !== run) return;
     // Экран перерисовывается и сам, а ряды трофеев остаются там, до куда долистали.
     const at = [...screen.querySelectorAll('.shelf')].map((s) => [s.dataset.kind, s.scrollLeft]);
+    const nodes = await routes[key](...args);
+    if (location.hash !== from) return; // уже ушли на другой экран, его нарисует следующая
+    // Табло уже в новом экране. Спросить сейчас размеры или прокрутку — браузер пересчитает старый без табло и сдвинет его.
+    const y = toTop ? 0 : seenY, top = toTop; toTop = false;
     screen.replaceChildren(...nodes.filter(Boolean));
+    screen.querySelectorAll('textarea').forEach((t) => t.grow?.());
     for (const [kind, x] of at) { const s = screen.querySelector(`.shelf[data-kind=${kind}]`); if (s) s.scrollLeft = x; }
+    if (top || Math.abs(scrollY - y) > 60) scrollTo(0, y); // мелкая разница — палец ещё ведёт экран, не мешаем
+    seenY = scrollY;
   } catch (e) { console.error(e); screen.replaceChildren(h('p', {}, 'Не удалось открыть данные. Перезапусти приложение.')); }
-  if (quiet !== true) scrollTo(0, 0);
   const tab = { day: 'home', date: 'report', friend: 'report' }[key] ?? key;
-  document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.hash === `#${tab}`));
+  document.querySelectorAll('#tabs button').forEach((a) => { const on = a.dataset.to === `#${tab}`; a.classList.toggle('on', on); if (on) document.querySelector('#tab span').textContent = a.textContent; });
   const list = await battles();
   const wait = list.some((b) => ['incoming', 'active'].includes(b.state)) || (await freshWin(list)) !== null;
-  document.querySelector('nav a[href="#duels"]').classList.toggle('dot', wait);
-  document.querySelector('nav a[href="#diary"]').classList.toggle('dot', await diary.fresh());
+  document.querySelector('#tabs [data-to="#duels"]').classList.toggle('dot', wait);
+  document.querySelector('#tabs [data-to="#diary"]').classList.toggle('dot', await diary.fresh());
+}
+// Меню: внизу текущий раздел, остальные выезжают. Нажал и выбрал, или одним движением: нажал, довёл, отпустил.
+{
+  const nav = document.querySelector('nav'), tab = document.querySelector('#tab'), tabs = document.querySelector('#tabs'), shade = document.querySelector('#shade');
+  let held = false, fresh = false, hot = null;
+  const isOpen = () => nav.classList.contains('open');
+  const light = (a) => { if (a === hot) return; hot?.classList.remove('hot'); hot = a; if (a) { a.classList.add('hot'); navigator.vibrate?.(6); } };
+  const set = (v) => { nav.classList.toggle('open', v); shade.classList.toggle('on', v); tab.setAttribute('aria-expanded', String(v)); if (!v) light(null); };
+  // Строку считаем по месту, где она встанет: пока меню едет, под пальцем может быть чужая.
+  const under = (e) => { const a = tabs.querySelectorAll('button:not(.on)'), k = Math.floor((tab.getBoundingClientRect().top - e.clientY) / 60); return k < 0 ? null : a[k] ?? null; };
+  const down = (e) => {
+    if (!e.isPrimary || e.button) return;
+    held = true; e.currentTarget.setPointerCapture(e.pointerId);
+    if (e.currentTarget === tab) { fresh = !isOpen(); if (fresh) set(true); } else { fresh = false; light(under(e)); }
+  };
+  const move = (e) => { if (held) light(under(e)); };
+  const up = (e) => {
+    if (!held) return;
+    held = false;
+    const a = e.type === 'pointerup' ? under(e) : null;
+    if (a) { set(false); location.hash = a.dataset.to; } else if (!fresh) set(false); else light(null);
+  };
+  for (const el of [tab, tabs]) { el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); }
+  // Палец уже обработан выше. detail === 0 — нажатие с клавиатуры или из экранного диктора.
+  tab.addEventListener('click', (e) => { if (!e.detail) set(!isOpen()); });
+  tabs.addEventListener('click', (e) => { const to = e.target.dataset.to; if (!e.detail && to) { set(false); location.hash = to; } });
+  shade.addEventListener('click', () => set(false));
+  addEventListener('hashchange', () => set(false));
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') set(false); });
 }
 // Айфон может пропустить запрет зума в разметке.
 addEventListener('gesturestart', (e) => e.preventDefault());
+// Долгое нажатие не должно «поднимать» фото или кнопку, как на сайте.
+addEventListener('dragstart', (e) => e.preventDefault());
 // Меню браузера при долгом нажатии оставляем только в полях ввода.
 addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea')) e.preventDefault(); });
 addEventListener('hashchange', () => { render(); if (['#duels', '#diary'].includes(location.hash)) autoSync(false, 15000); });

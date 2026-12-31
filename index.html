@@ -17,8 +17,10 @@
 </head>
 <body>
 <main id="screen"></main>
+<div id="shade"></div>
 <nav aria-label="Разделы">
-  <a href="#home">Счёт</a><a href="#duels">Битвы</a><a href="#diary">Дневник</a><a href="#report">Отчёт</a><a href="#more">Данные</a>
+  <div id="tabs"><button data-to="#home">Счёт</button><button data-to="#duels">Битвы</button><button data-to="#diary">Дневник</button><button data-to="#report">Отчёт</button><button data-to="#more">Данные</button></div>
+  <button id="tab" aria-expanded="false" aria-controls="tabs"><span>Счёт</span><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><path d="M4 18l9-9 9 9"/></svg></button>
 </nav>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>

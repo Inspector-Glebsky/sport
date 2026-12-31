@@ -66,7 +66,7 @@ export function diaryScreens({ h, ask, guard, render, autoSync, period, nice, MO
     const area = h('textarea', { id: `w-${date}`, rows: 4, maxLength: J.MAX, placeholder: 'Как прошёл день', 'aria-label': `Дневник, ${nice(date)}`, value: saved ?? '' });
     const grow = () => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; };
     area.addEventListener('input', () => { draft.set(date, area.value); grow(); });
-    requestAnimationFrame(grow);
+    area.grow = grow; // высоту меряет draw в app.js, когда поле уже на экране
     return [area, h('button', { className: 'main', onclick: guard(async () => {
       const now = area.value.trim();
       if (!now && old && !(await ask('Удалить запись?', 'Удалить'))) return;
